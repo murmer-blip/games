@@ -1,0 +1,24 @@
+# Games
+
+Optimal and human-memorizable strategies for turn-based strategic games, derived via game-theoretic analysis and large-scale simulation.
+
+## Scope
+
+This approach works best for **finite, turn-based games with discrete actions** — especially **imperfect-information stochastic games** (hidden hands, private rolls, bluffing, bidding, or sequential challenges) as well as small-to-medium perfect-information games where equilibrium play, mixed strategies, and exploitability can be computed or closely approximated.
+
+## Repository Structure
+
+Each game lives in its own top-level folder (`<game>/`) containing:
+
+- `README.md` — concise rules, goal, and the derived optimal & human-memorizable strategy.
+- Solver, simulation, verification, and strategy-distillation tooling for that game.
+
+### Games
+
+| Folder | Status |
+|---|---|
+| [`liarsdice/`](liarsdice/README.md) | Rules documented; solver runs in progress |
+
+## Adding a New Game
+
+See [`AGENTS.md`](AGENTS.md) and the [`add-new-game`](skills/add-new-game/SKILL.md) repo skill for the end-to-end workflow to specify, model, solve, and document a new game.
