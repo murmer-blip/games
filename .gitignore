@@ -1,0 +1,16 @@
+# Rust build artifacts
+**/target/
+
+# Large simulation outputs, binary checkpoints, and logs
+**/out/
+*.bin
+*.bin.done
+*.tmp
+*.tmp.*
+*.log
+
+# Python / OS / editor noise
+**/__pycache__/
+*.pyc
+.venv/
+.DS_Store

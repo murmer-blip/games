@@ -1,0 +1,14 @@
+[package]
+name = "ld-game"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+ld-core = { path = "../ld-core" }
+ld-abs = { path = "../ld-abs" }
+ld-store = { path = "../ld-store" }
+ld-cfr = { path = "../ld-cfr" }
+rayon.workspace = true
+
+[dev-dependencies]
+ld-exact = { path = "../ld-exact" }

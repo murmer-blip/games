@@ -1,0 +1,9 @@
+[package]
+name = "ld-exact"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+ld-core = { path = "../ld-core" }
+serde.workspace = true
+serde_json.workspace = true

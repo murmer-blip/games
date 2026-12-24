@@ -1,0 +1,16 @@
+[package]
+name = "ld-eval"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+ld-core = { path = "../ld-core" }
+ld-abs = { path = "../ld-abs" }
+ld-store = { path = "../ld-store" }
+ld-cfr = { path = "../ld-cfr" }
+ld-game = { path = "../ld-game" }
+ld-exact = { path = "../ld-exact" }
+rayon.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true

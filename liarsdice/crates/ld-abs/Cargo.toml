@@ -1,0 +1,8 @@
+[package]
+name = "ld-abs"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+ld-core = { path = "../ld-core" }
+serde.workspace = true

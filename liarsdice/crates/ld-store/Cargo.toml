@@ -1,0 +1,11 @@
+[package]
+name = "ld-store"
+edition.workspace = true
+version.workspace = true
+
+[features]
+default = []
+f64-store = []
+
+[dependencies]
+anyhow.workspace = true

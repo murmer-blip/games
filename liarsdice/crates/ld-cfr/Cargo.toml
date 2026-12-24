@@ -1,0 +1,9 @@
+[package]
+name = "ld-cfr"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+ld-core = { path = "../ld-core" }
+ld-store = { path = "../ld-store" }
+rayon.workspace = true

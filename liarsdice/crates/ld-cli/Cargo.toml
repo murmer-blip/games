@@ -1,0 +1,18 @@
+[package]
+name = "ld-cli"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+ld-core = { path = "../ld-core" }
+ld-abs = { path = "../ld-abs" }
+ld-store = { path = "../ld-store" }
+ld-cfr = { path = "../ld-cfr" }
+ld-exact = { path = "../ld-exact" }
+ld-game = { path = "../ld-game" }
+ld-eval = { path = "../ld-eval" }
+ld-human = { path = "../ld-human" }
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
