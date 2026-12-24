@@ -2,16 +2,32 @@
 set -euo pipefail
 export TZ="Asia/Bangkok"
 
-REPO_ROOT="/home/matthew/code/games/liarsdice"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 cd "${REPO_ROOT}"
 BIN="${REPO_ROOT}/target/release/ld-cli"
 OUT="${REPO_ROOT}/out"
-THREADS=20
+THREADS="${THREADS:-20}"
+if [[ "${THREADS}" -gt 21 ]]; then
+    THREADS=21
+fi
+if [[ "${THREADS}" -lt 1 ]]; then
+    THREADS=1
+fi
 
 mkdir -p "${OUT}"/{blueprints,lbr,eval,compare,human,continuation}
 
 log() {
     printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S ICT')" "$*"
+}
+
+ensure_build() {
+    log "Building release binary ld-cli (THREADS=${THREADS})..."
+    cargo build --release -p ld-cli
+    if [[ ! -x "${BIN}" ]]; then
+        log "ERROR: expected release binary at ${BIN}"
+        exit 1
+    fi
 }
 
 run_p() {
@@ -122,6 +138,7 @@ run_p() {
 }
 
 log "Starting full production Liar's Dice pipeline (THREADS=${THREADS})"
+ensure_build
 
 run_p 4 400000000 250000000 6000000 2500000
 run_p 5 450000000 300000000 6500000 2500000
@@ -141,7 +158,7 @@ if [[ ! -f "${OUT}/human/human_universal.json" ]]; then
     log "Finished Phase 5a: Human Distillation"
 fi
 
-# Phase 5b: Loser-opens seat-continuation fixed-point experiment (P=4 and P=6 per Fable §3.3)
+# Phase 5b: Loser-opens seat-continuation fixed-point experiment (P=4 and P=6)
 for p in 4 6; do
     cont_out="${OUT}/continuation/continuation_P${p}.json"
     if [[ ! -f "${cont_out}" ]]; then

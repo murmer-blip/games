@@ -520,9 +520,10 @@ mod tests {
 
         let store = HashTable::with_max_rows(64, 64 * 4);
         // Kuhn has only 12 infosets total, so 4 threads contend heavily on the same
-        // Hogwild atomic rows; 10M iterations gives ample effective updates without flakiness.
+        // Hogwild atomic rows; 40M iterations gives ample effective updates (~3e-4..6e-4
+        // exploitability) without flakiness.
         let cfg = MccfrConfig {
-            total_iterations: 10_000_000,
+            total_iterations: 40_000_000,
             num_epochs: 200,
             num_threads: 4,
             master_seed: 0x0bad_c0de_f00d_4242,
@@ -531,7 +532,7 @@ mod tests {
         };
 
         let stats = run_es_mccfr(&KuhnPoker, &store, &cfg, |_, _, _| {});
-        assert_eq!(stats.iterations_done, 10_000_000);
+        assert_eq!(stats.iterations_done, 40_000_000);
         assert_eq!(stats.final_epoch, 200);
         assert!(!stats.stopped_by_time_limit);
 

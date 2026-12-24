@@ -222,7 +222,7 @@ fn cli_parsing_all_subcommands_and_validation() {
 }
 
 #[test]
-fn continuation_circulant_solver_matches_fable_section_5_3_worked_example() {
+fn continuation_circulant_solver_matches_analytical_worked_example() {
     let losses = [0.31, 0.27, 0.22, 0.20];
     let delta = 0.999_999;
     let expected = [0.0622, 0.0261, -0.0303, -0.0580];
@@ -237,7 +237,7 @@ fn continuation_circulant_solver_matches_fable_section_5_3_worked_example() {
         "expected |sum(V)| < 1e-10, got {v_sum:.3e} (V={v:?})"
     );
 
-    // Matches Fable §5.3 worked example to < 1e-4.
+    // Matches analytical worked example to < 1e-4.
     for (s, (&got, &exp)) in v.iter().zip(&expected).enumerate() {
         assert!(
             (got - exp).abs() < 1e-4,
@@ -711,7 +711,7 @@ fn end_to_end_pipeline_solve_lbr_eval_compare_human_continuation() {
 }
 
 #[test]
-fn end_to_end_tiny_subcommand_passes_all_fable_bars() {
+fn end_to_end_tiny_subcommand_passes_all_verification_bars() {
     let dir = unique_temp_dir("tiny");
     let out_json = dir.join("tiny.json");
     let cli = Cli::try_parse_from([
@@ -723,7 +723,7 @@ fn end_to_end_tiny_subcommand_passes_all_fable_bars() {
         out_json.to_str().unwrap(),
     ])
     .unwrap();
-    run(cli).expect("tiny subcommand must pass all Fable acceptance bars");
+    run(cli).expect("tiny subcommand must pass all verification acceptance bars");
 
     let rep: TinyVerificationReport =
         serde_json::from_str(&fs::read_to_string(&out_json).unwrap()).expect("parse tiny json");

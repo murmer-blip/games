@@ -191,7 +191,7 @@ impl LiarsDiceGame {
         }
     }
 
-    /// Attaches a discounted seat-continuation payoff (Fable §3.3 loser-opens experiment).
+    /// Attaches a discounted seat-continuation payoff (loser-opens-next-round experiment).
     pub fn with_continuation(mut self, cont: ContinuationPayoff) -> Self {
         assert!(
             cont.discount.is_finite(),

@@ -1,4 +1,4 @@
-//! `continuation` subcommand: Fable §3.3 / §5.3 Loser-Opens Seat-Continuation Fixed-Point Experiment.
+//! `continuation` subcommand: Loser-Opens Seat-Continuation Fixed-Point Experiment.
 
 use std::fs;
 use std::path::PathBuf;

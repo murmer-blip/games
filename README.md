@@ -17,7 +17,7 @@ Each game lives in its own top-level folder (`<game>/`) containing:
 
 | Folder | Status |
 |---|---|
-| [`liarsdice/`](liarsdice/README.md) | Rules documented; solver runs in progress |
+| [`liarsdice/`](liarsdice/README.md) | Solved (`P = 4..8`, `OpenCw` & `NextOnly`); optimal & memorizable strategies documented |
 
 ## Adding a New Game
 

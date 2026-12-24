@@ -380,7 +380,7 @@ fn standard_p4_opencw_a1_smoke_and_checkpoint_roundtrip() {
     let rules = Rules::standard(4, CallModel::OpenCw);
     let game = LiarsDiceGame::new(rules, KeyMode::A1Dense, ActionMode::Abstract);
 
-    // Verify recommended_a1_capacity stays within Fable's RAM budget for P=4..8.
+    // Verify recommended_a1_capacity stays within the RAM budget for P=4..8.
     let ram_budgets_gb = [1.0, 1.5, 2.0, 2.5, 3.0];
     for (idx, p) in (4u8..=8u8).enumerate() {
         let r = Rules::standard(p, CallModel::OpenCw);

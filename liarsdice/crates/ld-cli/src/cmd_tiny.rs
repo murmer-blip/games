@@ -27,7 +27,7 @@ use crate::io::write_json_atomic;
 /// Exact LP equilibrium P0 loss for Tiny T2 (`38 / 81`).
 const TINY_T2_EXACT_P0_LOSS: f64 = 38.0 / 81.0;
 
-/// Fable §4 acceptance thresholds.
+/// Exact & MCCFR verification acceptance thresholds.
 const KUHN_EXPLOIT_BAR: f64 = 1e-3;
 const KUHN_EV_ERR_BAR: f64 = 1e-3;
 const T2_CFR_PLUS_BAR: f64 = 1e-4;

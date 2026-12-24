@@ -57,7 +57,7 @@ pub enum Command {
     /// Optimize per-P and universal human-memorizable H(theta) strategies (H1, H2, H3).
     Human(HumanArgs),
 
-    /// Run the Fable §3.3 / §5.3 loser-opens seat-continuation fixed-point experiment.
+    /// Run the loser-opens seat-continuation fixed-point experiment.
     Continuation(ContinuationArgs),
 }
 

@@ -1,6 +1,6 @@
 //! Human-memorizable Liar's Dice strategy family `H(theta)` (levels H1, H2, H3).
 //!
-//! Per Fable §5, every face `x` receives one scalar score:
+//! Every face `x` receives one scalar score:
 //!
 //! ```text
 //! S(x) = B + mine(x) + kappa * claims(x)
