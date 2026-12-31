@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result};
 use clap::Args;
 use ld_abs::ActionMode;
-use ld_cfr::clamp_solver_threads;
+use game_cfr::clamp_solver_threads;
 use ld_core::{CallModel, Policy, Rules};
 use ld_eval::LbrConfig;
 use ld_game::KeyMode;

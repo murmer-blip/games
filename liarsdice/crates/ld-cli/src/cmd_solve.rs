@@ -6,10 +6,10 @@ use std::path::PathBuf;
 use anyhow::{bail, Context, Result};
 use clap::Args;
 use ld_abs::ActionMode;
-use ld_cfr::{clamp_solver_threads, run_es_mccfr, MccfrConfig};
+use game_cfr::{clamp_solver_threads, run_es_mccfr, MccfrConfig};
 use ld_core::{CallModel, Rules};
 use ld_game::{create_a1_dense_table, recommended_a1_capacity, LiarsDiceGame};
-use ld_store::{
+use game_store::{
     load_dense, load_hash, save_dense, save_hash, CheckpointHeader, HashTable, InfoSetStore,
     StoreKind,
 };

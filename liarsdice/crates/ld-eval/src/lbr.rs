@@ -7,13 +7,13 @@ use std::time::Instant;
 use ld_abs::{
     encode_key, legal_actions, max_actions, A1Indexer, AbstractionLevel, ActionMode, FallbackPolicy,
 };
-use ld_cfr::{build_capped_pool, clamp_solver_threads, fill_uniform};
+use game_cfr::{build_capped_pool, clamp_solver_threads, fill_uniform};
 use ld_core::{
     derive_seed, Action, BidId, CallModel, HandId, HandTable, Policy, ProbTable, PubState, Rules,
     Xoshiro256PlusPlus,
 };
 use ld_game::{encode_full_history_key, step_state, KeyMode, LiarsDiceState, Phase};
-use ld_store::{HashTable, InfoSetStore};
+use game_store::{HashTable, InfoSetStore};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 

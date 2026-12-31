@@ -6,13 +6,13 @@ use std::path::PathBuf;
 use anyhow::Result;
 use clap::Args;
 use ld_abs::ActionMode;
-use ld_cfr::{clamp_solver_threads, run_es_mccfr, MccfrConfig};
+use game_cfr::{clamp_solver_threads, run_es_mccfr, MccfrConfig};
 use ld_core::{CallModel, Rules};
 use ld_eval::{train_lbr_seat_hit_aware, LbrConfig};
 use ld_game::{
     create_a1_dense_table, recommended_a1_capacity, BlueprintPolicy, KeyMode, LiarsDiceGame,
 };
-use ld_store::InfoSetStore;
+use game_store::InfoSetStore;
 use serde::{Deserialize, Serialize};
 
 use crate::io::{dense_table_memory_bytes, read_process_rss_mb, write_json_atomic};
@@ -123,7 +123,7 @@ fn run_a1_probe(
     secs: f64,
     threads: usize,
     seed: u64,
-) -> (SolveProbeResult, BlueprintPolicy<ld_store::DenseTable>) {
+) -> (SolveProbeResult, BlueprintPolicy<game_store::DenseTable>) {
     let rules = Rules::standard(p, call_model);
     let game = LiarsDiceGame::new(rules, KeyMode::A1Dense, ActionMode::Abstract);
     let (max_rows, cap_floats) = recommended_a1_capacity(&rules);
@@ -169,7 +169,7 @@ fn run_a1_probe(
 
 fn run_lbr_probe(
     p: u8,
-    bp: &BlueprintPolicy<ld_store::DenseTable>,
+    bp: &BlueprintPolicy<game_store::DenseTable>,
     lbr_secs: f64,
     threads: usize,
     seed: u64,

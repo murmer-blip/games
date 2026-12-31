@@ -340,7 +340,7 @@ impl Arena {
         let floats_cap = self.data.len() as u64;
         let offset = self
             .next_float
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |cur| {
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |cur| {
                 cur.checked_add(floats_needed)
                     .filter(|&end| end <= floats_cap)
             })
@@ -352,7 +352,7 @@ impl Arena {
 
         let row_id = match self
             .next_row
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |cur| {
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |cur| {
                 if cur < max_rows {
                     Some(cur + 1)
                 } else {

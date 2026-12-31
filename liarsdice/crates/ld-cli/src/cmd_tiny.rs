@@ -8,7 +8,7 @@ use std::time::Instant;
 use anyhow::{bail, Result};
 use clap::Args;
 use ld_abs::{ActionMode, FallbackPolicy};
-use ld_cfr::{
+use game_cfr::{
     clamp_solver_threads, evaluate_kuhn, extract_kuhn_strategy, run_es_mccfr, Game, KuhnPoker,
     MccfrConfig, KUHN_GAME_VALUE_P0,
 };
@@ -19,7 +19,7 @@ use ld_exact::{
     exact_strategy_from_policy, solve_cfr_plus_detailed, ExactGame, ExactStrategy,
 };
 use ld_game::{BlueprintPolicy, KeyMode, LiarsDiceGame, StoreRef};
-use ld_store::HashTable;
+use game_store::HashTable;
 use serde::{Deserialize, Serialize};
 
 use crate::io::write_json_atomic;

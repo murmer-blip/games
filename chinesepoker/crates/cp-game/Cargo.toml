@@ -1,0 +1,12 @@
+[package]
+name = "cp-game"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+cp-core = { path = "../cp-core" }
+cp-abs = { path = "../cp-abs" }
+game-rng.workspace = true
+game-store.workspace = true
+game-cfr.workspace = true
+serde.workspace = true

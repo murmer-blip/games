@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use anyhow::{bail, Context, Result};
 use clap::Args;
 use ld_abs::{legal_actions, ActionMode};
-use ld_cfr::{clamp_solver_threads, run_es_mccfr, MccfrConfig};
+use game_cfr::{clamp_solver_threads, run_es_mccfr, MccfrConfig};
 use ld_core::{
     derive_seed, CallModel, HandTable, Policy, PubState, Rules, Xoshiro256PlusPlus,
 };
@@ -15,7 +15,7 @@ use ld_game::{
     create_a1_dense_table, recommended_a1_capacity, step_state, BlueprintPolicy,
     ContinuationPayoff, LiarsDiceGame, LiarsDiceState, Phase,
 };
-use ld_store::HashTable;
+use game_store::HashTable;
 use serde::{Deserialize, Serialize};
 
 use crate::io::{

@@ -1,0 +1,8 @@
+[package]
+name = "cp-abs"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+cp-core = { path = "../cp-core" }
+serde.workspace = true

@@ -6,11 +6,13 @@ version.workspace = true
 [dependencies]
 ld-core = { path = "../ld-core" }
 ld-abs = { path = "../ld-abs" }
-ld-store = { path = "../ld-store" }
-ld-cfr = { path = "../ld-cfr" }
+game-store.workspace = true
+game-cfr.workspace = true
 ld-game = { path = "../ld-game" }
-ld-exact = { path = "../ld-exact" }
 rayon.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 anyhow.workspace = true
+
+[dev-dependencies]
+ld-exact = { path = "../ld-exact" }

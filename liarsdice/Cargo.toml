@@ -2,9 +2,7 @@
 resolver = "2"
 members = [
     "crates/ld-core",
-    "crates/ld-store",
     "crates/ld-abs",
-    "crates/ld-cfr",
     "crates/ld-exact",
     "crates/ld-game",
     "crates/ld-eval",
@@ -22,7 +20,10 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 clap = { version = "4.5", features = ["derive"] }
 anyhow = "1.0"
-thiserror = "2.0"
+game-rng = { path = "../libs/game-rng" }
+game-store = { path = "../libs/game-store" }
+game-cfr = { path = "../libs/game-cfr" }
+game-eval = { path = "../libs/game-eval" }
 
 [profile.release]
 opt-level = 3

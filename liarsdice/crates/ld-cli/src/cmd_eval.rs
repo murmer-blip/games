@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use anyhow::{bail, Context, Result};
 use clap::Args;
 use ld_abs::ActionMode;
-use ld_cfr::clamp_solver_threads;
+use game_cfr::clamp_solver_threads;
 use ld_core::{CallModel, Rules};
 use ld_eval::{
     run_crossplay, write_call_curve_csv, write_crossplay_json, write_open_vs_next_json,

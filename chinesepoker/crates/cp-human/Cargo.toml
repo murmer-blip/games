@@ -1,0 +1,11 @@
+[package]
+name = "cp-human"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+cp-core = { path = "../cp-core" }
+cp-abs = { path = "../cp-abs" }
+cp-eval = { path = "../cp-eval" }
+game-rng.workspace = true
+serde.workspace = true

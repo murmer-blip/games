@@ -1,0 +1,10 @@
+[package]
+name = "cp-exact"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+game-rng.workspace = true
+game-store.workspace = true
+game-cfr.workspace = true
+serde.workspace = true

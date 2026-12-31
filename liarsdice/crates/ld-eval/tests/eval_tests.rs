@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 use ld_abs::{legal_actions, ActionMode, FallbackPolicy};
-use ld_cfr::{run_es_mccfr, MccfrConfig};
+use game_cfr::{run_es_mccfr, MccfrConfig};
 use ld_core::{Action, BidId, CallModel, FaceRank, HandTable, Policy, PubState, Rules, WildState};
 use ld_eval::{
     certify_policy_lbr, certify_policy_lbr_hit_aware, evaluate_candidate_vs_field_crn_fast,
@@ -22,7 +22,7 @@ use ld_exact::{
 use ld_game::{
     create_a1_dense_table, recommended_a1_capacity, BlueprintPolicy, KeyMode, LiarsDiceGame,
 };
-use ld_store::HashTable;
+use game_store::HashTable;
 
 fn unique_temp_dir(label: &str) -> PathBuf {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -155,10 +155,10 @@ fn paired_crn_sanity_and_exact_agreement() {
         );
 
         let rounds = 200_000u64;
-        for seat in 0..3 {
+        for (seat, &base_loss) in exact_base.seat_losses.iter().enumerate().take(3) {
             let exact_cand_loss =
                 eval_seat_policy_against_exact(&exact_game, seat, &min_raise, &fallback);
-            let exact_gain = exact_base.seat_losses[seat] - exact_cand_loss;
+            let exact_gain = base_loss - exact_cand_loss;
 
             let cmp = evaluate_seat_crn(
                 &rules,

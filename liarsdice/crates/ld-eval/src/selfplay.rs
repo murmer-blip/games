@@ -1,7 +1,7 @@
 //! Parallel self-play simulation, telemetry aggregation, and paired CRN evaluation.
 
 use ld_abs::{legal_actions, ActionMode};
-use ld_cfr::{build_capped_pool, clamp_solver_threads};
+use game_cfr::{build_capped_pool, clamp_solver_threads};
 use ld_core::{
     total_match_count, Action, BidId, CallModel, HandId, HandTable, Policy, PubState, Rules,
     WildState, Xoshiro256PlusPlus,
@@ -1189,10 +1189,10 @@ impl DuplicateAllSeatsAccum {
         let mut total_cand_dec = 0u64;
         let mut total_cand_fb = 0u64;
 
-        for s in 0..p {
-            total_cand_dec += self.per_seat[s].cand_decisions;
-            total_cand_fb += self.per_seat[s].cand_fallbacks;
-            let cmp = self.per_seat[s].finish();
+        for seat_acc in self.per_seat.iter().take(p) {
+            total_cand_dec += seat_acc.cand_decisions;
+            total_cand_fb += seat_acc.cand_fallbacks;
+            let cmp = seat_acc.finish();
             rounds_per_seat.push(cmp.rounds);
             baseline_seat_losses.push(cmp.baseline_loss);
             candidate_seat_losses.push(cmp.candidate_loss);
@@ -1311,7 +1311,7 @@ pub fn evaluate_one_vs_field_all_seats_crn_hit_aware<F: HitAwarePolicy, C: HitAw
             );
 
             let mut cand_losses_this_deal = 0i64;
-            for seat in 0..p {
+            for (seat, seat_acc) in acc.per_seat.iter_mut().enumerate().take(p) {
                 let seat_u8 = seat as u8;
                 let mut rng_cand = template_rng.clone();
                 let (loser_cand, cand_dec, cand_fb) = play_single_round::<F, C>(
@@ -1328,7 +1328,7 @@ pub fn evaluate_one_vs_field_all_seats_crn_hit_aware<F: HitAwarePolicy, C: HitAw
                 if cand_lost {
                     cand_losses_this_deal += 1;
                 }
-                acc.per_seat[seat].record(loser_base == seat_u8, cand_lost, cand_dec, cand_fb);
+                seat_acc.record(loser_base == seat_u8, cand_lost, cand_dec, cand_fb);
             }
 
             let d = cand_losses_this_deal - 1;
