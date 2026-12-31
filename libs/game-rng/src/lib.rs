@@ -1,3 +1,7 @@
+//! Deterministic PRNGs (`SplitMix64`, `Xoshiro256PlusPlus`) and worker/epoch seed derivation.
+
+#![forbid(unsafe_code)]
+
 /// Deterministic SplitMix64 generator (Sebastiano Vigna).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SplitMix64 {
@@ -105,6 +109,15 @@ impl Xoshiro256PlusPlus {
         (m >> 64) as u64
     }
 
+    /// In-place unbiased Fisher-Yates shuffle.
+    #[inline]
+    pub fn shuffle<T>(&mut self, slice: &mut [T]) {
+        for i in (1..slice.len()).rev() {
+            let j = self.gen_range_u64((i + 1) as u64) as usize;
+            slice.swap(i, j);
+        }
+    }
+
     /// Samples an index from a categorical distribution `probs` (must be non-empty).
     ///
     /// Tolerates minor floating-point sum drift around 1.0 and never returns an index
@@ -137,5 +150,24 @@ impl Xoshiro256PlusPlus {
             }
         }
         last_pos
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shuffle_preserves_elements_and_is_deterministic() {
+        let mut a: Vec<u8> = (0..52).collect();
+        let mut b = a.clone();
+        let mut rng1 = Xoshiro256PlusPlus::from_seed(12345);
+        let mut rng2 = Xoshiro256PlusPlus::from_seed(12345);
+        rng1.shuffle(&mut a);
+        rng2.shuffle(&mut b);
+        assert_eq!(a, b);
+        assert_ne!(a, (0..52).collect::<Vec<u8>>());
+        a.sort_unstable();
+        assert_eq!(a, (0..52).collect::<Vec<u8>>());
     }
 }

@@ -1,10 +1,15 @@
 //! Common I/O, blueprint loading, memory reporting, and argument parsing helpers for `ld-cli`.
 
-use std::fs::{self, File};
-use std::io::{BufWriter, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use anyhow::{bail, Context, Result};
+pub use game_eval::{
+    ensure_parent_dir, read_process_rss_mb, write_file_atomic_with, write_json_atomic,
+};
+pub use game_store::{dense_table_memory_bytes, hash_table_memory_bytes};
+use game_store::{
+    load_dense, load_hash, CheckpointHeader, DenseTable, HashTable, InfoSetStore, StoreStats,
+};
 use ld_abs::ActionMode;
 use ld_core::{CallModel, Policy, Rules};
 use ld_eval::{
@@ -13,10 +18,6 @@ use ld_eval::{
     TelemetryTables,
 };
 use ld_game::{BlueprintPolicy, KeyMode, LiarsDiceGame};
-use ld_store::{
-    load_dense, load_hash, CheckpointHeader, DenseTable, HashTable, InfoSetStore, StoreStats,
-    FLOAT_WIDTH_BYTES,
-};
 use serde::Serialize;
 
 /// Abstraction tier selectable from the CLI.
@@ -207,103 +208,6 @@ pub fn validate_epochs(epochs: u32) -> Result<()> {
     Ok(())
 }
 
-/// Ensures the parent directory of `path` exists.
-pub fn ensure_parent_dir(path: &Path) -> Result<()> {
-    if let Some(parent) = path.parent() {
-        if !parent.as_os_str().is_empty() {
-            fs::create_dir_all(parent).with_context(|| {
-                format!("failed to create parent directory {}", parent.display())
-            })?;
-        }
-    }
-    Ok(())
-}
-
-/// Atomically writes a file by running `write_fn` into `<path>.tmp`, syncing it to disk,
-/// and renaming it onto `path`. Cleans up `<path>.tmp` on failure.
-pub fn write_file_atomic_with<F>(path: &Path, write_fn: F) -> Result<()>
-where
-    F: FnOnce(&Path) -> Result<()>,
-{
-    ensure_parent_dir(path)?;
-    let mut tmp_os = path.as_os_str().to_os_string();
-    tmp_os.push(".tmp");
-    let tmp_path = PathBuf::from(tmp_os);
-
-    if let Err(err) = write_fn(&tmp_path) {
-        let _ = fs::remove_file(&tmp_path);
-        return Err(err).with_context(|| format!("failed to write {}", path.display()));
-    }
-
-    let sync_res = fs::OpenOptions::new()
-        .write(true)
-        .open(&tmp_path)
-        .and_then(|f| f.sync_all());
-    if let Err(err) = sync_res {
-        let _ = fs::remove_file(&tmp_path);
-        return Err(err)
-            .with_context(|| format!("failed to sync temporary file {}", tmp_path.display()));
-    }
-
-    fs::rename(&tmp_path, path).with_context(|| {
-        format!(
-            "failed to atomically rename {} to {}",
-            tmp_path.display(),
-            path.display()
-        )
-    })?;
-    Ok(())
-}
-
-/// Atomically writes pretty-printed JSON to `path` via `<path>.tmp` + `sync_all` + `rename`.
-pub fn write_json_atomic<T: Serialize>(path: &Path, value: &T) -> Result<()> {
-    ensure_parent_dir(path)?;
-    let mut tmp_os = path.as_os_str().to_os_string();
-    tmp_os.push(".tmp");
-    let tmp_path = PathBuf::from(tmp_os);
-
-    let file = File::create(&tmp_path)
-        .with_context(|| format!("failed to create temporary JSON {}", tmp_path.display()))?;
-    let mut writer = BufWriter::new(file);
-
-    let write_res = (|| -> Result<()> {
-        serde_json::to_writer_pretty(&mut writer, value)?;
-        writeln!(writer)?;
-        writer.flush()?;
-        Ok(())
-    })();
-
-    if let Err(err) = write_res {
-        drop(writer);
-        let _ = fs::remove_file(&tmp_path);
-        return Err(err).with_context(|| format!("failed to write JSON to {}", path.display()));
-    }
-
-    let file = match writer.into_inner() {
-        Ok(f) => f,
-        Err(e) => {
-            let _ = fs::remove_file(&tmp_path);
-            return Err(e.into_error()).context("failed to unwrap JSON writer");
-        }
-    };
-
-    if let Err(err) = file.sync_all() {
-        drop(file);
-        let _ = fs::remove_file(&tmp_path);
-        return Err(err).context("failed to sync temporary JSON file");
-    }
-    drop(file);
-
-    fs::rename(&tmp_path, path).with_context(|| {
-        format!(
-            "failed to atomically rename {} to {}",
-            tmp_path.display(),
-            path.display()
-        )
-    })?;
-    Ok(())
-}
-
 /// Generous default `(hash_buckets, max_rows, capacity_floats)` for escalated A2 `HashTable` solves.
 pub fn default_a2_capacity(p: u8) -> (usize, usize, usize) {
     if p <= 5 {
@@ -313,65 +217,6 @@ pub fn default_a2_capacity(p: u8) -> (usize, usize, usize) {
         // ~134M buckets (1.61 GB), 64M rows (1.02 GB), 2.56B floats (10.24 GB f32) -> ~12.9 GB total
         (1usize << 27, 64_000_000, 2_560_000_000)
     }
-}
-
-/// Computes `(allocated_capacity_bytes, used_bytes)` for a `DenseTable`.
-pub fn dense_table_memory_bytes(table: &DenseTable) -> (usize, usize) {
-    let stats = table.stats();
-    let slot_bytes = table.num_slots().saturating_mul(4);
-    let cap_bytes = slot_bytes
-        .saturating_add(stats.max_rows.saturating_mul(16))
-        .saturating_add(
-            stats
-                .floats_capacity
-                .saturating_mul(FLOAT_WIDTH_BYTES as usize),
-        );
-    let used_bytes = slot_bytes
-        .saturating_add(stats.allocated_rows.saturating_mul(16))
-        .saturating_add(stats.floats_used.saturating_mul(FLOAT_WIDTH_BYTES as usize));
-    (cap_bytes, used_bytes)
-}
-
-/// Computes `(allocated_capacity_bytes, used_bytes)` for a `HashTable`.
-pub fn hash_table_memory_bytes(table: &HashTable) -> (usize, usize) {
-    let stats = table.stats();
-    let bucket_bytes = table.num_buckets().saturating_mul(12); // 8B key + 4B row
-    let cap_bytes = bucket_bytes
-        .saturating_add(stats.max_rows.saturating_mul(16))
-        .saturating_add(
-            stats
-                .floats_capacity
-                .saturating_mul(FLOAT_WIDTH_BYTES as usize),
-        );
-    let used_bytes = bucket_bytes
-        .saturating_add(stats.allocated_rows.saturating_mul(16))
-        .saturating_add(stats.floats_used.saturating_mul(FLOAT_WIDTH_BYTES as usize));
-    (cap_bytes, used_bytes)
-}
-
-/// Reads current process resident memory (`VmRSS`, `VmHWM`) in MiB from `/proc/self/status` on Linux.
-pub fn read_process_rss_mb() -> (Option<f64>, Option<f64>) {
-    let Ok(status) = fs::read_to_string("/proc/self/status") else {
-        return (None, None);
-    };
-    let mut rss_mb = None;
-    let mut hwm_mb = None;
-    for line in status.lines() {
-        if let Some(rest) = line.strip_prefix("VmRSS:") {
-            if let Some(kb_str) = rest.split_whitespace().next() {
-                if let Ok(kb) = kb_str.parse::<f64>() {
-                    rss_mb = Some(kb / 1024.0);
-                }
-            }
-        } else if let Some(rest) = line.strip_prefix("VmHWM:") {
-            if let Some(kb_str) = rest.split_whitespace().next() {
-                if let Ok(kb) = kb_str.parse::<f64>() {
-                    hwm_mb = Some(kb / 1024.0);
-                }
-            }
-        }
-    }
-    (rss_mb, hwm_mb)
 }
 
 /// Parses a comma-separated list of standard player counts (`4..=8`) with deduplication checks.

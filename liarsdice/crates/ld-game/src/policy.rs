@@ -1,4 +1,4 @@
-//! Trained blueprint policy backed by any `ld_store::InfoSetStore`, with `FallbackPolicy`
+//! Trained blueprint policy backed by any `game_store::InfoSetStore`, with `FallbackPolicy`
 //! delegation for unvisited infosets and action-set remapping.
 
 use std::sync::Arc;
@@ -8,7 +8,7 @@ use ld_abs::{
     FallbackPolicy,
 };
 use ld_core::{Action, HandId, HandTable, Policy, ProbTable, PubState, Rules};
-use ld_store::{DenseTable, HashTable, InfoSetStore};
+use game_store::{DenseTable, HashTable, InfoSetStore};
 
 use crate::traverse::{encode_full_history_key, KeyMode, LiarsDiceGame};
 

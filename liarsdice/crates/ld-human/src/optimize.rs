@@ -8,7 +8,7 @@ use std::path::Path;
 
 use anyhow::Result;
 use ld_abs::ActionMode;
-use ld_cfr::clamp_solver_threads;
+use game_cfr::clamp_solver_threads;
 use ld_core::{derive_seed, CallModel, Policy, Rules};
 use ld_eval::{
     certify_policy_lbr, evaluate_candidate_vs_field_crn_fast, simulate_selfplay, AllSeatsCrnResult,

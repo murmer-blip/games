@@ -1,7 +1,7 @@
 //! 3-card Kuhn poker reference game, exact value/best-response evaluator, and ES-MCCFR tests.
 
-use ld_core::Xoshiro256PlusPlus;
-use ld_store::InfoSetStore;
+use game_rng::Xoshiro256PlusPlus;
+use game_store::InfoSetStore;
 
 use crate::game::Game;
 
@@ -412,7 +412,7 @@ mod tests {
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicU64, Ordering};
 
-    use ld_store::{load_hash, save_hash, CheckpointHeader, HashTable, StoreKind};
+    use game_store::{load_hash, save_hash, CheckpointHeader, HashTable, StoreKind};
 
     use super::*;
     use crate::es_mccfr::{run_es_mccfr, MccfrConfig};
@@ -645,7 +645,7 @@ mod tests {
 
     #[test]
     fn dense_table_matches_hash_table_bit_for_bit_on_kuhn() {
-        use ld_store::DenseTable;
+        use game_store::DenseTable;
 
         let cfg = MccfrConfig {
             total_iterations: 200_000,

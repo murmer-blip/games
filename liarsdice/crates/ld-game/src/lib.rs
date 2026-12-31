@@ -1,4 +1,4 @@
-//! Canonical Liar's Dice round state machine, `ld_cfr::Game` implementation, and blueprint policy.
+//! Canonical Liar's Dice round state machine, `game_cfr::Game` implementation, and blueprint policy.
 
 #![forbid(unsafe_code)]
 

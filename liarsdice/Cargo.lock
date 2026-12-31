@@ -136,6 +136,35 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 
 [[package]]
+name = "game-cfr"
+version = "0.1.0"
+dependencies = [
+ "game-rng",
+ "game-store",
+ "rayon",
+]
+
+[[package]]
+name = "game-eval"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "game-rng"
+version = "0.1.0"
+
+[[package]]
+name = "game-store"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+]
+
+[[package]]
 name = "heck"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -162,28 +191,20 @@ dependencies = [
 ]
 
 [[package]]
-name = "ld-cfr"
-version = "0.1.0"
-dependencies = [
- "ld-core",
- "ld-store",
- "rayon",
-]
-
-[[package]]
 name = "ld-cli"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
+ "game-cfr",
+ "game-eval",
+ "game-store",
  "ld-abs",
- "ld-cfr",
  "ld-core",
  "ld-eval",
  "ld-exact",
  "ld-game",
  "ld-human",
- "ld-store",
  "serde",
  "serde_json",
 ]
@@ -192,6 +213,7 @@ dependencies = [
 name = "ld-core"
 version = "0.1.0"
 dependencies = [
+ "game-rng",
  "serde",
 ]
 
@@ -200,12 +222,12 @@ name = "ld-eval"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "game-cfr",
+ "game-store",
  "ld-abs",
- "ld-cfr",
  "ld-core",
  "ld-exact",
  "ld-game",
- "ld-store",
  "rayon",
  "serde",
  "serde_json",
@@ -217,18 +239,17 @@ version = "0.1.0"
 dependencies = [
  "ld-core",
  "serde",
- "serde_json",
 ]
 
 [[package]]
 name = "ld-game"
 version = "0.1.0"
 dependencies = [
+ "game-cfr",
+ "game-store",
  "ld-abs",
- "ld-cfr",
  "ld-core",
  "ld-exact",
- "ld-store",
  "rayon",
 ]
 
@@ -237,21 +258,14 @@ name = "ld-human"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "game-cfr",
  "ld-abs",
- "ld-cfr",
  "ld-core",
  "ld-eval",
  "ld-game",
  "rayon",
  "serde",
  "serde_json",
-]
-
-[[package]]
-name = "ld-store"
-version = "0.1.0"
-dependencies = [
- "anyhow",
 ]
 
 [[package]]

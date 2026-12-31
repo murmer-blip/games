@@ -1,7 +1,7 @@
 //! Blueprint distillation / seeding for `HumanParams` via parallel self-play telemetry.
 
 use ld_abs::{legal_actions, ActionMode};
-use ld_cfr::{build_capped_pool, clamp_solver_threads};
+use game_cfr::{build_capped_pool, clamp_solver_threads};
 use ld_core::{
     Action, CallModel, FaceRank, HandTable, Policy, Rules, WildState, Xoshiro256PlusPlus,
 };
@@ -381,7 +381,7 @@ fn collapse_with_kappa(by_claims: &[[HistBin; HIST_LEN]; 3], kappa: f64) -> [His
 }
 
 /// Seeds `HumanParams` for `level` from blueprint self-play decisions using a thread pool capped
-/// at `<= 21` threads (`ld_cfr::build_capped_pool`).
+/// at `<= 21` threads (`game_cfr::build_capped_pool`).
 pub fn seed_from_blueprint(
     rules: &Rules,
     blueprint: &dyn Policy,
@@ -466,8 +466,7 @@ pub fn seed_from_blueprint(
 
         // Wild-break ones trigger.
         let mut chosen_k = 6u8;
-        for k in 1usize..=5 {
-            let b = acc.ones_break_by_k[k];
+        for (k, &b) in acc.ones_break_by_k.iter().enumerate().skip(1) {
             if b.count >= 20 && b.mean() >= 0.20 {
                 chosen_k = k as u8;
                 break;
@@ -477,8 +476,8 @@ pub fn seed_from_blueprint(
         if chosen_k <= 5 {
             // Highest d_pure bin where conditional break rate >= 0.25 across k >= chosen_k.
             let mut combined = [HistBin::default(); HIST_LEN];
-            for k in (chosen_k as usize)..=5 {
-                for (dst, src) in combined.iter_mut().zip(&acc.ones_break[k]) {
+            for row in acc.ones_break.iter().skip(chosen_k as usize) {
+                for (dst, src) in combined.iter_mut().zip(row) {
                     dst.merge_from(src);
                 }
             }

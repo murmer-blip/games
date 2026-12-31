@@ -13,11 +13,14 @@ Each game lives in its own top-level folder (`<game>/`) containing:
 - `README.md` — concise rules, goal, and the derived optimal & human-memorizable strategy.
 - Solver, simulation, verification, and strategy-distillation tooling for that game.
 
+Shared, game-agnostic RNG, lock-free infoset storage/checkpointing, External-Sampling MCCFR, and evaluation/I/O utilities live in [`libs/`](libs/).
+
 ### Games
 
 | Folder | Status |
 |---|---|
 | [`liarsdice/`](liarsdice/README.md) | Solved (`P = 4..8`, `OpenCw` & `NextOnly`); optimal & memorizable strategies documented |
+| [`chinesepoker/`](chinesepoker/README.md) | Solved (`P = 4` primary, `P = 2..4` supported, standard 1–6 scoring + optional royalties/naturals); optimal & memorizable strategies documented |
 
 ## Adding a New Game
 

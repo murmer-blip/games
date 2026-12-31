@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use ld_abs::{legal_actions, ActionMode, FallbackPolicy};
-use ld_cfr::{run_es_mccfr, Game, MccfrConfig};
+use game_cfr::{run_es_mccfr, Game, MccfrConfig};
 use ld_core::{
     resolve_call, Action, BidId, CallModel, FaceRank, HandId, HandTable, Policy, PubState, Rules,
     WildState,
@@ -15,7 +15,7 @@ use ld_game::{
     step_state, BlueprintPolicy, ContinuationPayoff, KeyMode, LiarsDiceGame, LiarsDiceState, Phase,
     StoreRef,
 };
-use ld_store::{
+use game_store::{
     load_dense, save_dense, CheckpointHeader, HashTable, InfoSetStore, StoreKind, EMPTY_KEY,
     FLOAT_WIDTH_BYTES,
 };

@@ -1,6 +1,6 @@
 //! Generic extensive-form game trait and strictly capped Rayon thread pool builder.
 
-use ld_core::Xoshiro256PlusPlus;
+use game_rng::Xoshiro256PlusPlus;
 use rayon::{ThreadPool, ThreadPoolBuildError, ThreadPoolBuilder};
 
 /// Hard upper bound on solver worker threads (ignores `RAYON_NUM_THREADS`).
@@ -47,7 +47,7 @@ pub trait Game: Sync {
     /// Acting player index in `0..self.num_players()` at a non-terminal `state`.
     fn current_player(&self, state: &Self::State) -> usize;
 
-    /// Information-set key for `player` at `state` (must not equal `ld_store::EMPTY_KEY`
+    /// Information-set key for `player` at `state` (must not equal `game_store::EMPTY_KEY`
     /// when used with `HashTable`).
     fn info_key(&self, state: &Self::State, player: usize) -> u64;
 

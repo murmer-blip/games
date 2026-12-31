@@ -3,8 +3,8 @@
 
 use std::time::Instant;
 
-use ld_core::{derive_seed, Xoshiro256PlusPlus};
-use ld_store::InfoSetStore;
+use game_rng::{derive_seed, Xoshiro256PlusPlus};
+use game_store::InfoSetStore;
 use rayon::prelude::*;
 
 use crate::game::{build_capped_pool, clamp_solver_threads, Game};
@@ -616,7 +616,7 @@ where
 
 #[cfg(test)]
 mod tests {
-    use ld_store::HashTable;
+    use game_store::HashTable;
 
     use super::*;
     use crate::kuhn::KuhnPoker;

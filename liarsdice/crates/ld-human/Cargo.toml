@@ -6,7 +6,7 @@ version.workspace = true
 [dependencies]
 ld-core = { path = "../ld-core" }
 ld-abs = { path = "../ld-abs" }
-ld-cfr = { path = "../ld-cfr" }
+game-cfr.workspace = true
 ld-game = { path = "../ld-game" }
 ld-eval = { path = "../ld-eval" }
 rayon.workspace = true

@@ -1,9 +1,9 @@
-//! Full Liar's Dice `ld_cfr::Game` implementation, infoset key modes, and table sizing helpers.
+//! Full Liar's Dice `game_cfr::Game` implementation, infoset key modes, and table sizing helpers.
 
 use ld_abs::{encode_key, legal_actions as abs_legal_actions, max_actions as abs_max_actions, A1Indexer, AbstractionLevel, ActionMode};
-use ld_cfr::Game;
+use game_cfr::Game;
 use ld_core::{Action, BidId, CallModel, HandId, HandTable, Rules, Xoshiro256PlusPlus};
-use ld_store::DenseTable;
+use game_store::DenseTable;
 
 use crate::state::{LiarsDiceState, Phase};
 
@@ -55,7 +55,7 @@ impl ContinuationPayoff {
 }
 
 /// Packs `(bid_mask, role, hand)` into a collision-free `u64` key with bit 63 guaranteed `0`
-/// (never equal to `ld_store::EMPTY_KEY`).
+/// (never equal to `game_store::EMPTY_KEY`).
 #[inline]
 pub const fn encode_full_history_key(bid_mask: u16, role: u8, hand: HandId) -> u64 {
     debug_assert!(role < 8);
@@ -145,7 +145,7 @@ pub fn compute_config_hash(
     h ^ (h >> 31)
 }
 
-/// Complete Liar's Dice game instance implementing `ld_cfr::Game`.
+/// Complete Liar's Dice game instance implementing `game_cfr::Game`.
 #[derive(Clone, Debug)]
 pub struct LiarsDiceGame {
     rules: Rules,

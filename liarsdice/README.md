@@ -121,12 +121,14 @@ Repeating the stage equilibrium every round is a subgame-perfect Nash equilibriu
 
 ## Tooling
 
-This directory contains a 9-crate Rust workspace (`crates/`) and helper scripts (`scripts/`):
+This directory contains a 7-crate Rust workspace (`crates/`), shared solver/storage/RNG/eval libraries in [`../libs/`](../libs/), and helper scripts (`scripts/`):
 
-- `crates/ld-core` — Game rules, `BidId`/`FaceRank`/`WildState`/`PubState`, exact 252-hand combinatorics, binomial survival tables, Xoshiro256++ RNG.
-- `crates/ld-store` — Lock-free atomic float arena (`f32` / `f64-store`), dense A1 & open-addressing A2 tables, single-winner CAS lazy Linear-CFR epoch scaling, atomic checkpoints.
+- `../libs/game-rng` — Deterministic `SplitMix64` / `Xoshiro256PlusPlus` PRNG and seed derivation.
+- `../libs/game-store` — Lock-free atomic float arena (`f32` / `f64-store`), dense & open-addressing tables, single-winner CAS lazy Linear-CFR epoch scaling, atomic checkpoints.
+- `../libs/game-cfr` — Generic External-Sampling MCCFR engine, strict `≤ 21`-thread Rayon pool cap, Kuhn poker verification.
+- `../libs/game-eval` — Online/paired CRN statistics, atomic file/JSON writers, Linux RSS reporting.
+- `crates/ld-core` — Game rules, `BidId`/`FaceRank`/`WildState`/`PubState`, exact 252-hand combinatorics, binomial survival tables.
 - `crates/ld-abs` — Bit-packed A1/A2 infoset keys, lossless bijective A1 dense indexer, stack-allocated action lists, naive-`q` fallback policy.
-- `crates/ld-cfr` — Generic External-Sampling MCCFR engine, strict `≤ 21`-thread Rayon pool cap, Kuhn poker verification.
 - `crates/ld-exact` — Exact extensive-form tree, full-tree CFR+, and exact best-response / NashConv oracle for tiny verification games.
 - `crates/ld-game` — Canonical `OpenCw` / `NextOnly` round state machine, Liar's Dice MCCFR traversal, seat-continuation payoffs, `BlueprintPolicy`.
 - `crates/ld-eval` — Parallel self-play telemetry, paired CRN evaluator, A2 `FullLegal` LBR certifier, off-equilibrium cross-play, CSV/JSON exporters.

@@ -1,11 +1,9 @@
 [package]
-name = "ld-store"
+name = "game-eval"
 edition.workspace = true
 version.workspace = true
 
-[features]
-default = []
-f64-store = []
-
 [dependencies]
 anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
