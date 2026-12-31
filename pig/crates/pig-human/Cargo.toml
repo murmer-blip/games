@@ -1,0 +1,11 @@
+[package]
+name = "pig-human"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+game-cfr.workspace = true
+pig-core = { path = "../pig-core" }
+pig-solver = { path = "../pig-solver" }
+rayon.workspace = true
+serde.workspace = true

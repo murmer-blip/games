@@ -99,6 +99,59 @@ impl OnlineStats {
     }
 }
 
+/// Summary of a binary win/loss rate with both normal standard error and Wilson 95% CI.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WinRateSummary {
+    pub wins: u64,
+    pub games: u64,
+    pub win_rate: f64,
+    pub std_error: f64,
+    pub wilson_ci95_low: f64,
+    pub wilson_ci95_high: f64,
+}
+
+impl WinRateSummary {
+    /// Constructs a `WinRateSummary` from `(wins, games)`.
+    pub fn from_counts(wins: u64, games: u64) -> Self {
+        assert!(wins <= games, "wins ({wins}) cannot exceed games ({games})");
+        if games == 0 {
+            return Self {
+                wins: 0,
+                games: 0,
+                win_rate: 0.0,
+                std_error: 0.0,
+                wilson_ci95_low: 0.0,
+                wilson_ci95_high: 1.0,
+            };
+        }
+        let n = games as f64;
+        let p = (wins as f64) / n;
+        let se = (p * (1.0 - p) / n).sqrt();
+        let z2 = Z_95 * Z_95;
+        let denom = 1.0 + z2 / n;
+        let center = (p + z2 / (2.0 * n)) / denom;
+        let margin = (Z_95 * ((p * (1.0 - p) + z2 / (4.0 * n)) / n).sqrt()) / denom;
+        let low = if wins == 0 {
+            0.0
+        } else {
+            (center - margin).max(0.0)
+        };
+        let high = if wins == games {
+            1.0
+        } else {
+            (center + margin).min(1.0)
+        };
+        Self {
+            wins,
+            games,
+            win_rate: p,
+            std_error: se,
+            wilson_ci95_low: low,
+            wilson_ci95_high: high,
+        }
+    }
+}
+
 /// Summary of a paired Common Random Numbers (CRN) comparison (`candidate - baseline`).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PairedCrnSummary {
@@ -272,5 +325,22 @@ mod tests {
         assert!((left.mean - all.mean).abs() < 1e-12);
         assert!((left.variance() - all.variance()).abs() < 1e-12);
         assert!((left.std_error() - all.std_error()).abs() < 1e-12);
+    }
+
+    #[test]
+    fn win_rate_summary_wilson_ci_bounds() {
+        let s = WinRateSummary::from_counts(53_059, 100_000);
+        assert!((s.win_rate - 0.53059).abs() < 1e-12);
+        assert!(s.wilson_ci95_low < s.win_rate);
+        assert!(s.wilson_ci95_high > s.win_rate);
+        assert!((s.wilson_ci95_high - s.wilson_ci95_low) < 0.01);
+
+        let zero = WinRateSummary::from_counts(0, 100);
+        assert_eq!(zero.wilson_ci95_low, 0.0);
+        assert!(zero.wilson_ci95_high > 0.0 && zero.wilson_ci95_high < 0.05);
+
+        let all = WinRateSummary::from_counts(100, 100);
+        assert_eq!(all.wilson_ci95_high, 1.0);
+        assert!(all.wilson_ci95_low > 0.95 && all.wilson_ci95_low < 1.0);
     }
 }
