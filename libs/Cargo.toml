@@ -5,6 +5,7 @@ members = [
     "game-store",
     "game-cfr",
     "game-eval",
+    "game-search",
 ]
 
 [workspace.package]
