@@ -1,0 +1,14 @@
+[package]
+name = "ttt-cli"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+game-eval.workspace = true
+game-search.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+ttt-core = { path = "../ttt-core" }
+ttt-human = { path = "../ttt-human" }

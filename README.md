@@ -13,7 +13,7 @@ Each game lives in its own top-level folder (`<game>/`) containing:
 - `README.md` — concise rules, goal, and the derived optimal & human-memorizable strategy.
 - Solver, simulation, verification, and strategy-distillation tooling for that game.
 
-Shared, game-agnostic RNG, playing cards/shoes, lock-free infoset storage/checkpointing, External-Sampling MCCFR, exact Dynamic Programming / value iteration, and evaluation/I/O utilities live in [`libs/`](libs/).
+Shared, game-agnostic libraries live in [`libs/`](libs/): RNG (`game-rng`), playing cards/shoes (`game-cards`), lock-free infoset storage/checkpointing (`game-store`), External-Sampling MCCFR (`game-cfr`), exact Dynamic Programming / value iteration (`game-dp`), exact perfect-information minimax & policy verification (`game-search`), and evaluation/threading/I/O utilities (`game-eval`).
 
 ### Games
 
@@ -21,8 +21,9 @@ Shared, game-agnostic RNG, playing cards/shoes, lock-free infoset storage/checkp
 |---|---|
 | [`liarsdice/`](liarsdice/README.md) | Solved (`P = 4..8`, `OpenCw` & `NextOnly`); optimal & memorizable strategies documented |
 | [`chinesepoker/`](chinesepoker/README.md) | Solved (`P = 4` primary, `P = 2..4` supported, standard 1–6 scoring + optional royalties/naturals); optimal & memorizable strategies documented |
-| [`blackjack/`](blackjack/README.md) | Solved (6-deck S17 3:2 DAS standard + optional H17/LS/1D/2D/8D/NDAS/RSA/6:5 variants); exact optimal & memorizable strategies documented |
+| [`blackjack/`](blackjack/README.md) | Solved (6-deck S17 3:2 DAS standard + optional H17/LS/ENHC/1D/2D/8D/NDAS/RSA/6:5 variants); exact optimal & memorizable strategies documented |
 | [`pig/`](pig/README.md) | Solved (exact 2-player 1-die to `100` primary + configurable target & Two-Dice variants); optimal & memorizable strategies documented |
+| [`tictactoe/`](tictactoe/README.md) | Solved completely & exactly (`3×3` standard + optional `misere` & `wild` variants); exact optimal & zero-loss memorizable strategies documented |
 
 ## Adding a New Game
 

@@ -1,0 +1,8 @@
+[package]
+name = "ttt-core"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+game-search.workspace = true
+serde.workspace = true
