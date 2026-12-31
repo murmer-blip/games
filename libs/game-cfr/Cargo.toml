@@ -4,6 +4,7 @@ edition.workspace = true
 version.workspace = true
 
 [dependencies]
+game-eval.workspace = true
 game-rng.workspace = true
 game-store.workspace = true
 rayon.workspace = true

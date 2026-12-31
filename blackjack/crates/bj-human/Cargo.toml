@@ -1,0 +1,13 @@
+[package]
+name = "bj-human"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+bj-core.workspace = true
+bj-sim.workspace = true
+game-eval.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+bj-solver.workspace = true

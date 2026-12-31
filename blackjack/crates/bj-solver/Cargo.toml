@@ -1,0 +1,9 @@
+[package]
+name = "bj-solver"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+bj-core.workspace = true
+rayon.workspace = true
+serde.workspace = true

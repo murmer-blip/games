@@ -1,0 +1,15 @@
+[package]
+name = "bj-cli"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bj-core.workspace = true
+bj-human.workspace = true
+bj-sim.workspace = true
+bj-solver.workspace = true
+clap.workspace = true
+game-eval.workspace = true
+serde.workspace = true
+serde_json.workspace = true

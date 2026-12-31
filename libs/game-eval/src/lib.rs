@@ -7,7 +7,26 @@ use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
+use rayon::{ThreadPool, ThreadPoolBuildError, ThreadPoolBuilder};
 use serde::{Deserialize, Serialize};
+
+/// Hard upper bound on solver/simulation worker threads (ignores `RAYON_NUM_THREADS`).
+pub const MAX_SOLVER_THREADS: usize = 21;
+
+/// Clamps a requested thread count to `1..=MAX_SOLVER_THREADS`.
+#[inline]
+pub fn clamp_solver_threads(requested_threads: usize) -> usize {
+    requested_threads.clamp(1, MAX_SOLVER_THREADS)
+}
+
+/// Builds a dedicated Rayon thread pool clamped strictly to `1..=MAX_SOLVER_THREADS`.
+///
+/// Explicitly sets `num_threads`, so `RAYON_NUM_THREADS` is ignored and the global
+/// Rayon pool is never touched.
+pub fn build_capped_pool(requested_threads: usize) -> Result<ThreadPool, ThreadPoolBuildError> {
+    let threads = clamp_solver_threads(requested_threads);
+    ThreadPoolBuilder::new().num_threads(threads).build()
+}
 
 /// Online mean/variance accumulator (Welford's algorithm) supporting parallel merge.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]

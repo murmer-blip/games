@@ -1,25 +1,7 @@
 //! Generic extensive-form game trait and strictly capped Rayon thread pool builder.
 
+pub use game_eval::{build_capped_pool, clamp_solver_threads, MAX_SOLVER_THREADS};
 use game_rng::Xoshiro256PlusPlus;
-use rayon::{ThreadPool, ThreadPoolBuildError, ThreadPoolBuilder};
-
-/// Hard upper bound on solver worker threads (ignores `RAYON_NUM_THREADS`).
-pub const MAX_SOLVER_THREADS: usize = 21;
-
-/// Clamps a requested thread count to `1..=MAX_SOLVER_THREADS`.
-#[inline]
-pub fn clamp_solver_threads(requested_threads: usize) -> usize {
-    requested_threads.clamp(1, MAX_SOLVER_THREADS)
-}
-
-/// Builds a dedicated Rayon thread pool clamped strictly to `1..=MAX_SOLVER_THREADS`.
-///
-/// Explicitly sets `num_threads`, so `RAYON_NUM_THREADS` is ignored and the global
-/// Rayon pool is never touched.
-pub fn build_capped_pool(requested_threads: usize) -> Result<ThreadPool, ThreadPoolBuildError> {
-    let threads = clamp_solver_threads(requested_threads);
-    ThreadPoolBuilder::new().num_threads(threads).build()
-}
 
 /// Generic extensive-form game interface consumed by the ES-MCCFR engine.
 pub trait Game: Sync {
