@@ -145,6 +145,10 @@ enum Commands {
         eval_rounds: u64,
         #[arg(long, default_value_t = 150_000)]
         lbr_iterations: u64,
+        #[arg(long, default_value_t = 1_500)]
+        br_hands: u64,
+        #[arg(long, default_value_t = 400)]
+        br_opp_samples: u64,
         #[arg(long, default_value_t = 4)]
         threads: usize,
         #[arg(long, default_value_t = 2026)]
@@ -220,13 +224,17 @@ struct EvalReport {
 
 fn cmd_tiny(threads: usize, out: Option<PathBuf>) -> Result<()> {
     let threads = clamp_solver_threads(threads);
+    // Tiny games have <= 45 infosets; cap worker threads so Hogwild contention never degrades
+    // convergence when callers pass `--threads 16` or `--threads 21`.
+    let tiny_threads = threads.min(4);
 
-    // 1. Kuhn poker sanity check via libs/game-cfr
+    // 1. Kuhn poker sanity check via libs/game-cfr (12 infosets: 1M single-threaded takes ~40ms
+    // with zero contention and deterministic < 1e-3 exploitability).
     let kuhn_store = HashTable::with_max_rows(64, 64 * 4);
     let kuhn_cfg = MccfrConfig {
-        total_iterations: 400_000,
-        num_epochs: 100,
-        num_threads: threads,
+        total_iterations: 1_000_000,
+        num_epochs: 200,
+        num_threads: 1,
         master_seed: 42,
         p_tag: 2,
         ..MccfrConfig::default()
@@ -242,7 +250,7 @@ fn cmd_tiny(threads: usize, out: Option<PathBuf>) -> Result<()> {
     let t2_cfg = MccfrConfig {
         total_iterations: 400_000,
         num_epochs: 100,
-        num_threads: threads,
+        num_threads: tiny_threads,
         master_seed: 2026,
         p_tag: 2,
         ..MccfrConfig::default()
@@ -258,7 +266,7 @@ fn cmd_tiny(threads: usize, out: Option<PathBuf>) -> Result<()> {
     let t3_cfg = MccfrConfig {
         total_iterations: 400_000,
         num_epochs: 100,
-        num_threads: threads,
+        num_threads: tiny_threads,
         master_seed: 2026,
         p_tag: 3,
         ..MccfrConfig::default()
@@ -278,7 +286,7 @@ fn cmd_tiny(threads: usize, out: Option<PathBuf>) -> Result<()> {
     let lbr_cfg = MccfrConfig {
         total_iterations: 200_000,
         num_epochs: 50,
-        num_threads: threads,
+        num_threads: tiny_threads,
         master_seed: 99,
         p_tag: 3,
         single_traverser: Some(0),
@@ -573,6 +581,8 @@ fn cmd_human(
     search_rounds: u64,
     eval_rounds: u64,
     lbr_iterations: u64,
+    br_hands: u64,
+    br_opp_samples: u64,
     threads: usize,
     seed: u64,
     scoring: ScoringConfig,
@@ -587,6 +597,8 @@ fn cmd_human(
         search_rounds,
         eval_rounds,
         lbr_iterations,
+        br_hands,
+        br_opp_samples,
         threads,
         seed,
     );
@@ -705,6 +717,8 @@ fn main() -> Result<()> {
             search_rounds,
             eval_rounds,
             lbr_iterations,
+            br_hands,
+            br_opp_samples,
             threads,
             seed,
             royalties,
@@ -716,6 +730,8 @@ fn main() -> Result<()> {
             search_rounds,
             eval_rounds,
             lbr_iterations,
+            br_hands,
+            br_opp_samples,
             threads,
             seed,
             ScoringConfig {
