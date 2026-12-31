@@ -30,6 +30,9 @@ pub struct SelfPlayReport {
     pub front_tie_rate: f64,
     pub mid_tie_rate: f64,
     pub back_tie_rate: f64,
+    /// Per-player probability of scooping a given opponent (ordered matchup, `~11.3%`).
+    pub scoop_win_rate: f64,
+    /// Fraction of unordered pairwise matchups that end in a 6-unit sweep by either player (`2 * scoop_win_rate`, `~22.5%`).
     pub scoop_rate_per_pair: f64,
     pub foul_rate: f64,
     /// Distribution of Front hand categories (`[HighCard, OnePair, Trips]`, sums to 1.0).
@@ -213,8 +216,10 @@ pub fn simulate_selfplay(
                         }
                     }
 
-                    for seat in 0..num_players {
-                        acc.seat_stats[seat].push(totals[seat] as f64);
+                    for (stat, &total_u) in
+                        acc.seat_stats.iter_mut().zip(totals.iter()).take(num_players)
+                    {
+                        stat.push(total_u as f64);
                     }
                     acc.rounds += 1;
                 }
@@ -240,10 +245,11 @@ pub fn simulate_selfplay(
         back_cat_dist[i] = (total.back_cats[i] as f64) * inv_h;
     }
     let mut front_subtier_dist = [0.0; 8];
-    for i in 0..8 {
-        front_subtier_dist[i] = (total.front_subtiers[i] as f64) * inv_h;
+    for (dst, &cnt) in front_subtier_dist.iter_mut().zip(&total.front_subtiers) {
+        *dst = (cnt as f64) * inv_h;
     }
 
+    let scoop_win_rate = (total.scoops as f64) * inv_m;
     SelfPlayReport {
         num_players,
         rounds: total.rounds,
@@ -259,7 +265,8 @@ pub fn simulate_selfplay(
         front_tie_rate: (total.front_ties as f64) * inv_m,
         mid_tie_rate: (total.mid_ties as f64) * inv_m,
         back_tie_rate: (total.back_ties as f64) * inv_m,
-        scoop_rate_per_pair: (total.scoops as f64) * inv_m,
+        scoop_win_rate,
+        scoop_rate_per_pair: 2.0 * scoop_win_rate,
         foul_rate: (total.fouls as f64) * inv_h,
         front_cat_dist,
         front_subtier_dist,
@@ -384,6 +391,7 @@ pub struct LbrReport {
     pub train_iterations: u64,
     pub eval_rounds: u64,
     pub allocated_rows: usize,
+    pub lbr_fallback_rate: f64,
     pub lbr_gain_units: f64,
     pub lbr_gain_se: f64,
     pub lbr_gain_ci95_low: f64,
@@ -436,12 +444,14 @@ pub fn certify_lbr(
         derive_seed(cfg.seed, cfg.num_players as u8, 1, 0x1B12),
     );
 
+    let lbr_fallback_rate = lbr_policy.fallback_rate();
     let mult = (cfg.num_players - 1) as f64;
     LbrReport {
         num_players: cfg.num_players,
         train_iterations: cfg.train_iterations,
         eval_rounds: cfg.eval_rounds,
         allocated_rows,
+        lbr_fallback_rate,
         lbr_gain_units: crn.mean_diff,
         lbr_gain_se: crn.std_error,
         lbr_gain_ci95_low: crn.ci95_low,
@@ -712,4 +722,25 @@ pub fn run_crossplay(
             }
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn selfplay_scoop_rate_per_pair_is_twice_ordered_scoop_win_rate() {
+        let rep = simulate_selfplay(
+            4,
+            ScoringConfig::default(),
+            &NaiveProxyPolicy,
+            ActionMode::FullPareto,
+            200,
+            2,
+            42,
+        );
+        assert!((rep.scoop_rate_per_pair - 2.0 * rep.scoop_win_rate).abs() < 1e-12);
+        assert!(rep.scoop_win_rate > 0.05 && rep.scoop_win_rate < 0.25);
+        assert_eq!(rep.foul_rate, 0.0);
+    }
 }

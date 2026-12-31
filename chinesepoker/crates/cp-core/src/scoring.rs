@@ -110,6 +110,62 @@ impl Setting {
     }
 }
 
+/// Checks whether `rank_counts` (summing to 13) can be partitioned into two 5-card straights
+/// and one 3-card straight (where Ace can be low in A-2-3 or A-2-3-4-5, or high in Q-K-A / T-J-Q-K-A).
+fn is_three_straights(rank_counts: &[u8; 13]) -> bool {
+    const STRAIGHT_5: [[usize; 5]; 10] = [
+        [12, 0, 1, 2, 3], // A-2-3-4-5
+        [0, 1, 2, 3, 4],
+        [1, 2, 3, 4, 5],
+        [2, 3, 4, 5, 6],
+        [3, 4, 5, 6, 7],
+        [4, 5, 6, 7, 8],
+        [5, 6, 7, 8, 9],
+        [6, 7, 8, 9, 10],
+        [7, 8, 9, 10, 11],
+        [8, 9, 10, 11, 12], // T-J-Q-K-A
+    ];
+    const STRAIGHT_3: [[usize; 3]; 12] = [
+        [12, 0, 1], // A-2-3
+        [0, 1, 2],
+        [1, 2, 3],
+        [2, 3, 4],
+        [3, 4, 5],
+        [4, 5, 6],
+        [5, 6, 7],
+        [6, 7, 8],
+        [7, 8, 9],
+        [8, 9, 10],
+        [9, 10, 11],
+        [10, 11, 12], // Q-K-A
+    ];
+
+    for (i, s1) in STRAIGHT_5.iter().enumerate() {
+        if !s1.iter().all(|&r| rank_counts[r] >= 1) {
+            continue;
+        }
+        let mut rem1 = *rank_counts;
+        for &r in s1 {
+            rem1[r] -= 1;
+        }
+        for s2 in &STRAIGHT_5[i..] {
+            if !s2.iter().all(|&r| rem1[r] >= 1) {
+                continue;
+            }
+            let mut rem2 = rem1;
+            for &r in s2 {
+                rem2[r] -= 1;
+            }
+            for s3 in &STRAIGHT_3 {
+                if s3.iter().all(|&r| rem2[r] >= 1) {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
 /// Detects whether a 13-card hand qualifies for a Natural (only used when `cfg.naturals` is enabled).
 pub fn detect_natural(hand: &[Card; HAND_SIZE]) -> NaturalHand {
     let mut rank_counts = [0u8; 13];
@@ -134,6 +190,11 @@ pub fn detect_natural(hand: &[Card; HAND_SIZE]) -> NaturalHand {
     );
     if is_three_flushes {
         return NaturalHand::ThreeFlushes;
+    }
+
+    // Three Straights: 13 cards partitionable into (5-card straight, 5-card straight, 3-card straight).
+    if is_three_straights(&rank_counts) {
+        return NaturalHand::ThreeStraights;
     }
 
     // Six Pairs: 6 pairs (or 4 pairs + 1 quad, etc.) -> sum(count / 2) == 6.

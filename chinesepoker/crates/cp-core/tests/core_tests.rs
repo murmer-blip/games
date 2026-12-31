@@ -181,6 +181,33 @@ fn detect_natural_hands() {
         c('4', 'd'), c('4', 'c'), c('2', 's'),
     ];
     assert_eq!(detect_natural(&six_pairs), NaturalHand::SixPairs);
+
+    // Three flushes (5 spades, 5 hearts, 3 clubs)
+    let three_flushes = [
+        c('A', 's'), c('K', 's'), c('9', 's'), c('5', 's'), c('2', 's'),
+        c('Q', 'h'), c('J', 'h'), c('8', 'h'), c('4', 'h'), c('3', 'h'),
+        c('A', 'c'), c('7', 'c'), c('2', 'c'),
+    ];
+    assert_eq!(detect_natural(&three_flushes), NaturalHand::ThreeFlushes);
+
+    // Three straights: (2-3-4-5-6), (5-6-7-8-9), (J-Q-K) with mixed suits
+    let three_straights = [
+        c('2', 's'), c('3', 'h'), c('4', 'd'), c('5', 'c'), c('6', 's'),
+        c('5', 'h'), c('6', 'd'), c('7', 'c'), c('8', 's'), c('9', 'h'),
+        c('J', 'd'), c('Q', 'c'), c('K', 's'),
+    ];
+    assert_eq!(detect_natural(&three_straights), NaturalHand::ThreeStraights);
+
+    // When naturals are enabled, candidates must offer BOTH normal play-out settings AND a declare-natural option.
+    let nat_cfg = ScoringConfig {
+        royalties: false,
+        naturals: true,
+    };
+    let cands = generate_pareto_candidates(&six_pairs, nat_cfg);
+    let nat_count = cands.iter().filter(|s| s.natural == NaturalHand::SixPairs).count();
+    let normal_count = cands.iter().filter(|s| s.natural == NaturalHand::None).count();
+    assert_eq!(nat_count, 1);
+    assert!(normal_count >= 1);
 }
 
 #[test]

@@ -5,7 +5,10 @@
 
 use cp_abs::ActionMode;
 use cp_core::{rank_key_primary, Card, HandCategory, Policy, ScoringConfig, Setting, HAND_SIZE};
-use cp_eval::{certify_lbr, evaluate_crn_vs_field, LbrConfig, LbrReport};
+use cp_eval::{
+    certify_lbr, eval_card_removal_br, evaluate_crn_vs_field, CardRemovalBrReport, LbrConfig,
+    LbrReport,
+};
 use game_rng::derive_seed;
 use serde::{Deserialize, Serialize};
 
@@ -50,7 +53,7 @@ impl H1Params {
             HandCategory::OnePair => {
                 if f_p >= 11 {
                     self.front_pair + 2.0
-                } else if f_p >= 7 {
+                } else if f_p >= 6 {
                     self.front_pair + 1.0
                 } else {
                     self.front_pair
@@ -111,7 +114,8 @@ impl Policy for H1Params {
 /// highest-scoring valid setting.
 #[derive(Copy, Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct H2Params {
-    // Front points: [A-high, 22-66, 77-JJ, QQ-AA, Trips] (<=K-high = 0)
+    // Front points: [K-high, A-high, 22-66, 77-JJ, QQ-AA, Trips] (<=Q-high = 0)
+    pub f_king: f64,
     pub f_ace: f64,
     pub f_low_pair: f64,
     pub f_mid_pair: f64,
@@ -137,11 +141,12 @@ pub struct H2Params {
 impl Default for H2Params {
     fn default() -> Self {
         Self {
-            f_ace: 1.0,
-            f_low_pair: 2.5,
-            f_mid_pair: 4.0,
-            f_high_pair: 5.5,
-            f_trips: 7.0,
+            f_king: 1.0,
+            f_ace: 2.0,
+            f_low_pair: 3.5,
+            f_mid_pair: 4.5,
+            f_high_pair: 6.0,
+            f_trips: 7.5,
             m_low_pair: 1.0,
             m_high_pair: 2.0,
             m_twopair: 4.5,
@@ -152,7 +157,7 @@ impl Default for H2Params {
             b_trips: 3.0,
             b_straight: 4.0,
             b_flush: 5.0,
-            b_fh_plus: 6.5,
+            b_fh_plus: 7.5,
         }
     }
 }
@@ -166,7 +171,7 @@ impl H2Params {
                 if f_p >= 13 {
                     self.f_ace
                 } else if f_p == 12 {
-                    self.f_ace * 0.4
+                    self.f_king
                 } else {
                     0.0
                 }
@@ -300,18 +305,21 @@ pub struct HumanDistillReport {
     pub h1_ev_vs_blueprint: f64,
     pub h1_ev_se: f64,
     pub h1_lbr: LbrReport,
+    pub h1_card_removal_br: CardRemovalBrReport,
     pub h2_params: H2Params,
     pub h2_ev_vs_blueprint: f64,
     pub h2_ev_se: f64,
     pub h2_lbr: LbrReport,
+    pub h2_card_removal_br: CardRemovalBrReport,
     pub h3_params: H3Params,
     pub h3_ev_vs_blueprint: f64,
     pub h3_ev_se: f64,
     pub h3_lbr: LbrReport,
+    pub h3_card_removal_br: CardRemovalBrReport,
 }
 
-/// Optimizes `H1`, `H2`, and `H3` via CRN coordinate search against `blueprint` and benchmarks
-/// each tier's EV loss vs. blueprint and all-human A2 LBR exploitability.
+/// Optimizes `H1`, `H2`, and `H3` via true CRN coordinate search against `blueprint` and benchmarks
+/// each tier's EV vs. blueprint, A2 LBR, and unabstracted per-hand card-removal BR exploitability.
 #[allow(clippy::too_many_arguments)]
 pub fn distill_and_benchmark_human(
     num_players: usize,
@@ -321,10 +329,13 @@ pub fn distill_and_benchmark_human(
     search_rounds: u64,
     eval_rounds: u64,
     lbr_train_iters: u64,
+    br_hands: u64,
+    br_opp_samples: u64,
     num_threads: usize,
     seed: u64,
 ) -> HumanDistillReport {
-    let eval_h1 = |p: &H1Params, rounds: u64, tag: u32| -> f64 {
+    // True CRN: every candidate inside a search shares the exact same deal stream (tag = 0).
+    let eval_h1 = |p: &H1Params, rounds: u64| -> f64 {
         evaluate_crn_vs_field(
             num_players,
             scoring,
@@ -334,20 +345,20 @@ pub fn distill_and_benchmark_human(
             ActionMode::FullPareto,
             rounds,
             num_threads,
-            derive_seed(seed, num_players as u8, tag, 0xA1),
+            derive_seed(seed, num_players as u8, 0, 0xA1),
         )
         .mean_diff
     };
 
     // 1. Optimize H1 (coarse grid + coordinate refinement over 3 half-integer parameters).
     let mut best_h1 = H1Params::default();
-    let mut best_h1_ev = eval_h1(&best_h1, search_rounds, 0);
+    let mut best_h1_ev = eval_h1(&best_h1, search_rounds);
     for _pass in 0..2 {
         for &v in &[1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0] {
             let mut cand = best_h1;
             cand.front_pair = v;
-            let ev = eval_h1(&cand, search_rounds, 1);
-            if ev > best_h1_ev {
+            let ev = eval_h1(&cand, search_rounds);
+            if ev > best_h1_ev + 1e-6 {
                 best_h1 = cand;
                 best_h1_ev = ev;
             }
@@ -355,8 +366,8 @@ pub fn distill_and_benchmark_human(
         for &v in &[2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 5.5] {
             let mut cand = best_h1;
             cand.mid_twopair = v;
-            let ev = eval_h1(&cand, search_rounds, 2);
-            if ev > best_h1_ev {
+            let ev = eval_h1(&cand, search_rounds);
+            if ev > best_h1_ev + 1e-6 {
                 best_h1 = cand;
                 best_h1_ev = ev;
             }
@@ -364,16 +375,16 @@ pub fn distill_and_benchmark_human(
         for &v in &[2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 5.5, 6.0] {
             let mut cand = best_h1;
             cand.back_flush = v;
-            let ev = eval_h1(&cand, search_rounds, 3);
-            if ev > best_h1_ev {
+            let ev = eval_h1(&cand, search_rounds);
+            if ev > best_h1_ev + 1e-6 {
                 best_h1 = cand;
                 best_h1_ev = ev;
             }
         }
     }
 
-    // 2. Optimize H2 via CRN coordinate search over clean 0.5-point steps.
-    let eval_h2 = |p: &H2Params, rounds: u64, tag: u32| -> f64 {
+    // 2. Optimize H2 via true CRN coordinate search over clean 0.5-point steps.
+    let eval_h2 = |p: &H2Params, rounds: u64| -> f64 {
         evaluate_crn_vs_field(
             num_players,
             scoring,
@@ -383,17 +394,17 @@ pub fn distill_and_benchmark_human(
             ActionMode::FullPareto,
             rounds,
             num_threads,
-            derive_seed(seed, num_players as u8, tag, 0xA2),
+            derive_seed(seed, num_players as u8, 0, 0xA2),
         )
         .mean_diff
     };
 
     let mut best_h2 = H2Params::default();
-    let mut best_h2_ev = eval_h2(&best_h2, search_rounds, 0);
+    let mut best_h2_ev = eval_h2(&best_h2, search_rounds);
 
     for pass in 0..2 {
         let step = if pass == 0 { 1.0 } else { 0.5 };
-        for coord in 0..16 {
+        for coord in 0..17 {
             let mut improved = true;
             while improved {
                 improved = false;
@@ -403,7 +414,7 @@ pub fn distill_and_benchmark_human(
                     if !valid {
                         continue;
                     }
-                    let ev = eval_h2(&cand, search_rounds, 10 + coord as u32);
+                    let ev = eval_h2(&cand, search_rounds);
                     if ev > best_h2_ev + 1e-4 {
                         best_h2 = cand;
                         best_h2_ev = ev;
@@ -415,14 +426,14 @@ pub fn distill_and_benchmark_human(
         }
     }
 
-    // 3. Construct H3 (repeated-play boundary mixing around H2).
+    // 3. Construct H3 (repeated-play boundary mixing on near-ties within 0.5 pts around H2).
     let best_h3 = H3Params {
         base: best_h2,
         mix_margin: 0.5,
         mix_prob: 0.30,
     };
 
-    // 4. Final high-precision paired CRN evaluation against the blueprint.
+    // 4. Final high-precision paired CRN evaluation against the blueprint (fresh held-out seeds).
     let h1_crn = evaluate_crn_vs_field(
         num_players,
         scoring,
@@ -457,7 +468,7 @@ pub fn distill_and_benchmark_human(
         derive_seed(seed, num_players as u8, 103, 0xE3),
     );
 
-    // 5. All-human A2 + FullPareto LBR exploitability check for each tier.
+    // 5. All-human A2 + FullPareto LBR and unabstracted per-hand card-removal BR for each tier.
     let lbr_cfg = |tag: u64| LbrConfig {
         num_players,
         scoring,
@@ -466,11 +477,42 @@ pub fn distill_and_benchmark_human(
         eval_rounds,
         num_threads,
         seed: seed ^ tag,
-        max_rows: 200_000,
+        max_rows: 300_000,
     };
     let h1_lbr = certify_lbr(&best_h1, ActionMode::FullPareto, &lbr_cfg(0x1111));
     let h2_lbr = certify_lbr(&best_h2, ActionMode::FullPareto, &lbr_cfg(0x2222));
     let h3_lbr = certify_lbr(&best_h3, ActionMode::FullPareto, &lbr_cfg(0x3333));
+
+    let h1_card_removal_br = eval_card_removal_br(
+        num_players,
+        scoring,
+        &best_h1,
+        ActionMode::FullPareto,
+        br_hands,
+        br_opp_samples,
+        num_threads,
+        seed ^ 0x4411,
+    );
+    let h2_card_removal_br = eval_card_removal_br(
+        num_players,
+        scoring,
+        &best_h2,
+        ActionMode::FullPareto,
+        br_hands,
+        br_opp_samples,
+        num_threads,
+        seed ^ 0x4422,
+    );
+    let h3_card_removal_br = eval_card_removal_br(
+        num_players,
+        scoring,
+        &best_h3,
+        ActionMode::FullPareto,
+        br_hands,
+        br_opp_samples,
+        num_threads,
+        seed ^ 0x4433,
+    );
 
     HumanDistillReport {
         num_players,
@@ -478,14 +520,17 @@ pub fn distill_and_benchmark_human(
         h1_ev_vs_blueprint: h1_crn.mean_diff,
         h1_ev_se: h1_crn.std_error,
         h1_lbr,
+        h1_card_removal_br,
         h2_params: best_h2,
         h2_ev_vs_blueprint: h2_crn.mean_diff,
         h2_ev_se: h2_crn.std_error,
         h2_lbr,
+        h2_card_removal_br,
         h3_params: best_h3,
         h3_ev_vs_blueprint: h3_crn.mean_diff,
         h3_ev_se: h3_crn.std_error,
         h3_lbr,
+        h3_card_removal_br,
     }
 }
 
@@ -501,22 +546,68 @@ fn adjust_h2_coord(p: &mut H2Params, coord: usize, delta: f64) -> bool {
         }
     };
     match coord {
-        0 => apply(&mut p.f_ace, 0.0, p.f_low_pair),
-        1 => apply(&mut p.f_low_pair, p.f_ace, p.f_mid_pair),
-        2 => apply(&mut p.f_mid_pair, p.f_low_pair, p.f_high_pair),
-        3 => apply(&mut p.f_high_pair, p.f_mid_pair, p.f_trips),
-        4 => apply(&mut p.f_trips, p.f_high_pair, 10.0),
-        5 => apply(&mut p.m_low_pair, 0.0, p.m_high_pair),
-        6 => apply(&mut p.m_high_pair, p.m_low_pair, p.m_twopair),
-        7 => apply(&mut p.m_twopair, p.m_high_pair, p.m_trips),
-        8 => apply(&mut p.m_trips, p.m_twopair, p.m_straight),
-        9 => apply(&mut p.m_straight, p.m_trips, p.m_flush_plus),
-        10 => apply(&mut p.m_flush_plus, p.m_straight, 10.0),
-        11 => apply(&mut p.b_twopair, 0.0, p.b_trips),
-        12 => apply(&mut p.b_trips, p.b_twopair, p.b_straight),
-        13 => apply(&mut p.b_straight, p.b_trips, p.b_flush),
-        14 => apply(&mut p.b_flush, p.b_straight, p.b_fh_plus),
-        15 => apply(&mut p.b_fh_plus, p.b_flush, 10.0),
+        0 => apply(&mut p.f_king, 0.0, p.f_ace),
+        1 => apply(&mut p.f_ace, p.f_king, p.f_low_pair),
+        2 => apply(&mut p.f_low_pair, p.f_ace, p.f_mid_pair),
+        3 => apply(&mut p.f_mid_pair, p.f_low_pair, p.f_high_pair),
+        4 => apply(&mut p.f_high_pair, p.f_mid_pair, p.f_trips),
+        5 => apply(&mut p.f_trips, p.f_high_pair, 10.0),
+        6 => apply(&mut p.m_low_pair, 0.0, p.m_high_pair),
+        7 => apply(&mut p.m_high_pair, p.m_low_pair, p.m_twopair),
+        8 => apply(&mut p.m_twopair, p.m_high_pair, p.m_trips),
+        9 => apply(&mut p.m_trips, p.m_twopair, p.m_straight),
+        10 => apply(&mut p.m_straight, p.m_trips, p.m_flush_plus),
+        11 => apply(&mut p.m_flush_plus, p.m_straight, 10.0),
+        12 => apply(&mut p.b_twopair, 0.0, p.b_trips),
+        13 => apply(&mut p.b_trips, p.b_twopair, p.b_straight),
+        14 => apply(&mut p.b_straight, p.b_trips, p.b_flush),
+        15 => apply(&mut p.b_flush, p.b_straight, p.b_fh_plus),
+        16 => apply(&mut p.b_fh_plus, p.b_flush, 10.0),
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use cp_core::Card;
+
+    use super::*;
+
+    fn card(rank: u8, suit: u8) -> Card {
+        Card::new(rank, suit)
+    }
+
+    fn dummy_setting_with_front(front: [Card; 3]) -> Setting {
+        // Middle: Straight (6-high), Back: Flush (A-high spades) -> guaranteed valid.
+        let mid = [card(4, 0), card(3, 1), card(2, 2), card(1, 0), card(0, 1)];
+        let back = [card(12, 3), card(10, 3), card(8, 3), card(6, 3), card(4, 3)];
+        Setting::new(front, mid, back)
+    }
+
+    #[test]
+    fn h1_and_h2_front_tier_boundaries_match_docs() {
+        let h1 = H1Params::default(); // front_pair = 3.0
+        // rank 4 = '6', rank 5 = '7', rank 9 = 'J', rank 10 = 'Q', rank 11 = 'K', rank 12 = 'A'
+        let s_66 = dummy_setting_with_front([card(4, 0), card(4, 1), card(0, 2)]);
+        let s_77 = dummy_setting_with_front([card(5, 0), card(5, 1), card(0, 2)]);
+        let s_jj = dummy_setting_with_front([card(9, 0), card(9, 1), card(0, 2)]);
+        let s_qq = dummy_setting_with_front([card(10, 0), card(10, 1), card(0, 2)]);
+
+        // 77 must jump +1.0 over 66 (77-JJ is mid pair), QQ must jump +1.0 over JJ (QQ-AA is high pair).
+        assert!((h1.score(&s_77) - h1.score(&s_66) - 1.0).abs() < 1e-3);
+        assert!((h1.score(&s_jj) - h1.score(&s_77)).abs() < 1e-3);
+        assert!((h1.score(&s_qq) - h1.score(&s_jj) - 1.0).abs() < 1e-3);
+
+        // H2 K-high uses explicit f_king (and Q-high scores 0).
+        let h2 = H2Params {
+            f_king: 1.0,
+            f_ace: 2.5,
+            ..H2Params::default()
+        };
+        let s_qhi = dummy_setting_with_front([card(10, 0), card(3, 1), card(0, 2)]);
+        let s_khi = dummy_setting_with_front([card(11, 0), card(3, 1), card(0, 2)]);
+        let s_ahi = dummy_setting_with_front([card(12, 0), card(3, 1), card(0, 2)]);
+        assert!((h2.score(&s_khi) - h2.score(&s_qhi) - 1.015).abs() < 1e-6);
+        assert!((h2.score(&s_ahi) - h2.score(&s_khi) - 1.515).abs() < 1e-6);
     }
 }

@@ -249,20 +249,18 @@ impl TinyExactGame {
     pub fn eval_ev(&self, p_strat: &[Vec<f64>], opp_strat: &[Vec<f64>]) -> f64 {
         let mult = (self.spec.num_players - 1) as f64;
         let mut ev = 0.0;
-        for h0 in 0..self.hands.len() {
-            let acts0 = &self.actions[h0];
-            for h1 in 0..self.hands.len() {
+        for (h0, (acts0, p0_row)) in self.actions.iter().zip(p_strat.iter()).enumerate() {
+            for (h1, (acts1, p1_row)) in self.actions.iter().zip(opp_strat.iter()).enumerate() {
                 let prob = self.pair_prob[h0][h1];
                 if prob == 0.0 {
                     continue;
                 }
-                let acts1 = &self.actions[h1];
                 let mut pair_ev = 0.0;
-                for (a0, &p0) in p_strat[h0].iter().enumerate() {
+                for (a0, &p0) in p0_row.iter().enumerate() {
                     if p0 == 0.0 {
                         continue;
                     }
-                    for (a1, &p1) in opp_strat[h1].iter().enumerate() {
+                    for (a1, &p1) in p1_row.iter().enumerate() {
                         if p1 == 0.0 {
                             continue;
                         }
@@ -285,13 +283,12 @@ impl TinyExactGame {
             let mut best_a_ev = f64::NEG_INFINITY;
             for s0 in acts0 {
                 let mut a_ev = 0.0;
-                for h1 in 0..self.hands.len() {
+                for (h1, (acts1, p1_row)) in self.actions.iter().zip(opp_strat.iter()).enumerate() {
                     let prob = self.pair_prob[h0][h1];
                     if prob == 0.0 {
                         continue;
                     }
-                    let acts1 = &self.actions[h1];
-                    for (a1, &p1) in opp_strat[h1].iter().enumerate() {
+                    for (a1, &p1) in p1_row.iter().enumerate() {
                         if p1 > 0.0 {
                             a_ev += prob * p1 * (s0.score_vs(&acts1[a1]) as f64);
                         }
@@ -336,14 +333,16 @@ impl TinyExactGame {
                 let mut action_vals = vec![0.0f64; n_act];
                 for (a0, s0) in self.actions[h0].iter().enumerate() {
                     let mut v = 0.0;
-                    for h1 in 0..n_hands {
+                    for (h1, (acts1, p1_row)) in
+                        self.actions.iter().zip(cur_strat.iter()).enumerate()
+                    {
                         let prob = self.pair_prob[h0][h1];
                         if prob == 0.0 {
                             continue;
                         }
-                        for (a1, &p1) in cur_strat[h1].iter().enumerate() {
+                        for (a1, &p1) in p1_row.iter().enumerate() {
                             if p1 > 0.0 {
-                                v += prob * p1 * (s0.score_vs(&self.actions[h1][a1]) as f64);
+                                v += prob * p1 * (s0.score_vs(&acts1[a1]) as f64);
                             }
                         }
                     }

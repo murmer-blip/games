@@ -74,13 +74,28 @@ fn generate_back_masks(hand: &[Card; HAND_SIZE]) -> Vec<u16> {
         rank_mask |= 1u16 << r;
     }
 
-    // Helper: pick `k` lowest-rank non-paired (or lowest-rank) kickers not in `used_mask`.
-    let pick_low_kickers = |used_mask: u16, k: usize| -> u16 {
+    // Helper: pick `k` lowest-rank non-paired (or lowest-rank) kickers not in `used_mask`,
+    // optionally preferring cards outside `avoid_suit` (to preserve a Middle Flush).
+    let pick_low_kickers = |used_mask: u16, k: usize, avoid_suit: Option<u8>| -> u16 {
         let mut m = used_mask;
         let mut added = 0;
-        // First pass: singletons from lowest rank upward.
-        for (r, &(ref idxs, cnt)) in by_rank.iter().enumerate() {
-            let _ = r;
+        // Pass 1: singletons outside avoid_suit from lowest rank upward.
+        if let Some(av) = avoid_suit {
+            for &(ref idxs, cnt) in by_rank.iter() {
+                if cnt == 1 && hand[idxs[0]].suit() != av {
+                    let bit = 1u16 << idxs[0];
+                    if (m & bit) == 0 {
+                        m |= bit;
+                        added += 1;
+                        if added == k {
+                            return m;
+                        }
+                    }
+                }
+            }
+        }
+        // Pass 2: any singletons from lowest rank upward.
+        for &(ref idxs, cnt) in by_rank.iter() {
             if cnt == 1 {
                 let bit = 1u16 << idxs[0];
                 if (m & bit) == 0 {
@@ -92,7 +107,7 @@ fn generate_back_masks(hand: &[Card; HAND_SIZE]) -> Vec<u16> {
                 }
             }
         }
-        // Second pass: any remaining unused card from lowest rank upward.
+        // Pass 3: any remaining unused card from lowest rank upward.
         for &(ref idxs, cnt) in by_rank.iter() {
             for &i in idxs.iter().take(cnt) {
                 let bit = 1u16 << i;
@@ -107,6 +122,12 @@ fn generate_back_masks(hand: &[Card; HAND_SIZE]) -> Vec<u16> {
         }
         m
     };
+
+    let flush_suit = by_suit
+        .iter()
+        .enumerate()
+        .find(|(_, &(_, c))| c >= 5)
+        .map(|(s, _)| s as u8);
 
     // 1. Straight Flushes & Flushes (suits with >= 5 cards).
     for &(ref s_idxs, s_cnt) in &by_suit {
@@ -204,11 +225,11 @@ fn generate_back_masks(hand: &[Card; HAND_SIZE]) -> Vec<u16> {
                 | (1u16 << idxs[1])
                 | (1u16 << idxs[2])
                 | (1u16 << idxs[3]);
-            push_mask(pick_low_kickers(quad_mask, 1));
+            push_mask(pick_low_kickers(quad_mask, 1, flush_suit));
         }
     }
 
-    // 3. Full Houses (every trip rank x every other pair/trip rank).
+    // 3. Full Houses (every trip rank x every other pair/trip rank, preferring non-flush-suit cards).
     let mut trips = Vec::new();
     let mut pairs = Vec::new();
     for (r, &(_, cnt)) in by_rank.iter().enumerate().rev() {
@@ -219,25 +240,45 @@ fn generate_back_masks(hand: &[Card; HAND_SIZE]) -> Vec<u16> {
             pairs.push(r);
         }
     }
+    let pick_rank_subset = |r: usize, take: usize| -> u16 {
+        let (idxs, cnt) = by_rank[r];
+        let mut m = 0u16;
+        let mut taken = 0;
+        if let Some(fs) = flush_suit {
+            for &i in idxs.iter().take(cnt) {
+                if hand[i].suit() != fs {
+                    m |= 1u16 << i;
+                    taken += 1;
+                    if taken == take {
+                        return m;
+                    }
+                }
+            }
+        }
+        for &i in idxs.iter().take(cnt) {
+            let bit = 1u16 << i;
+            if (m & bit) == 0 {
+                m |= bit;
+                taken += 1;
+                if taken == take {
+                    return m;
+                }
+            }
+        }
+        m
+    };
     for &tr in &trips {
-        let t_idxs = &by_rank[tr].0;
-        let t_mask = (1u16 << t_idxs[0]) | (1u16 << t_idxs[1]) | (1u16 << t_idxs[2]);
+        let t_mask = pick_rank_subset(tr, 3);
         for &pr in &pairs {
             if pr == tr {
                 continue;
             }
-            let p_idxs = &by_rank[pr].0;
-            let p_mask = (1u16 << p_idxs[0]) | (1u16 << p_idxs[1]);
+            let p_mask = pick_rank_subset(pr, 2);
             push_mask(t_mask | p_mask);
         }
     }
 
     // 4. Straights (all 10 straight patterns; for each rank, pick a card preferring non-flush-suit).
-    let flush_suit = by_suit
-        .iter()
-        .enumerate()
-        .find(|(_, &(_, c))| c >= 5)
-        .map(|(s, _)| s as u8);
     let pick_straight_card = |r: usize| -> usize {
         let (idxs, cnt) = by_rank[r];
         if cnt == 1 {
@@ -274,9 +315,8 @@ fn generate_back_masks(hand: &[Card; HAND_SIZE]) -> Vec<u16> {
 
     // 5. Three of a Kind (each trip rank + 2 low kickers).
     for &tr in &trips {
-        let t_idxs = &by_rank[tr].0;
-        let t_mask = (1u16 << t_idxs[0]) | (1u16 << t_idxs[1]) | (1u16 << t_idxs[2]);
-        push_mask(pick_low_kickers(t_mask, 2));
+        let t_mask = pick_rank_subset(tr, 3);
+        push_mask(pick_low_kickers(t_mask, 2, None));
     }
 
     // 6. Two Pair (top pair combinations + 1 low kicker).
@@ -285,14 +325,14 @@ fn generate_back_masks(hand: &[Card; HAND_SIZE]) -> Vec<u16> {
         let p1 = (1u16 << by_rank[r1].0[0]) | (1u16 << by_rank[r1].0[1]);
         for &r2 in pairs.iter().skip(i + 1) {
             let p2 = (1u16 << by_rank[r2].0[0]) | (1u16 << by_rank[r2].0[1]);
-            push_mask(pick_low_kickers(p1 | p2, 1));
+            push_mask(pick_low_kickers(p1 | p2, 1, None));
         }
     }
 
     // 7. One Pair (each pair rank + 3 low kickers).
     for &pr in &pairs {
         let p_mask = (1u16 << by_rank[pr].0[0]) | (1u16 << by_rank[pr].0[1]);
-        push_mask(pick_low_kickers(p_mask, 3));
+        push_mask(pick_low_kickers(p_mask, 3, None));
     }
 
     // 8. High Card fallback (top 5 cards by rank, ensuring we ALWAYS have valid non-fouling settings).
@@ -316,15 +356,22 @@ fn generate_back_masks(hand: &[Card; HAND_SIZE]) -> Vec<u16> {
     masks
 }
 
-/// Returns `true` if `a` weakly dominates `b` on all three lines (`>=` on F, M, B).
+/// Returns `true` if `a` weakly dominates `b` on all three lines (`>=` on F, M, B)
+/// with the same natural-declaration status.
 #[inline]
 const fn weakly_dominates(a: &Setting, b: &Setting) -> bool {
-    a.front_rank >= b.front_rank && a.mid_rank >= b.mid_rank && a.back_rank >= b.back_rank
+    (a.natural as u8) == (b.natural as u8)
+        && a.front_rank >= b.front_rank
+        && a.mid_rank >= b.mid_rank
+        && a.back_rank >= b.back_rank
 }
 
 /// Generates the Pareto-undominated valid settings for a 13-card hand.
 ///
 /// Always returns at least 1 valid (non-fouling) setting for any 13-card hand.
+/// When `cfg.naturals` is enabled and the hand qualifies for a Natural, returns both the
+/// normal Pareto settings (`natural == NaturalHand::None`) and one explicit declare-natural
+/// option (`natural == detected`), so players/solvers can choose whether to declare or play out.
 pub fn generate_pareto_candidates(hand: &[Card; HAND_SIZE], cfg: ScoringConfig) -> Vec<Setting> {
     let natural = if cfg.naturals {
         detect_natural(hand)
@@ -369,9 +416,9 @@ pub fn generate_pareto_candidates(hand: &[Card; HAND_SIZE], cfg: ScoringConfig) 
             if back_rank < mid_rank || mid_rank < front_rank {
                 continue;
             }
-            let mut s = Setting::from_parts(front, middle, back, front_rank, mid_rank, back_rank);
-            s.natural = natural;
-            raw.push(s);
+            raw.push(Setting::from_parts(
+                front, middle, back, front_rank, mid_rank, back_rank,
+            ));
         }
     }
 
@@ -397,6 +444,14 @@ pub fn generate_pareto_candidates(hand: &[Card; HAND_SIZE], cfg: ScoringConfig) 
             }
         }
         pareto.push(cand);
+    }
+
+    // If naturals are enabled and this hand qualifies, append an explicit declare-natural action
+    // alongside the regular play-out settings.
+    if natural != crate::scoring::NaturalHand::None {
+        let mut nat_setting = pareto[0];
+        nat_setting.natural = natural;
+        pareto.push(nat_setting);
     }
 
     debug_assert!(

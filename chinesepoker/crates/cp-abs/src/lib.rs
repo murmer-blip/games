@@ -3,7 +3,7 @@
 #![forbid(unsafe_code)]
 
 use cp_core::{
-    rank_key_primary, Card, HandCategory, Policy, ScoringConfig, Setting, HAND_SIZE,
+    rank_key_primary, Card, HandCategory, NaturalHand, Policy, ScoringConfig, Setting, HAND_SIZE,
 };
 use serde::{Deserialize, Serialize};
 
@@ -110,6 +110,9 @@ pub fn approx_back_win_prob(back_rank: u32) -> f64 {
 /// Approximate 1-6 expected value proxy for a setting (assuming independent opponent lines).
 #[inline]
 pub fn approx_16_ev(s: &Setting) -> f64 {
+    if s.natural != NaturalHand::None {
+        return s.natural.bonus_units() as f64;
+    }
     let pf = approx_front_win_prob(s.front_rank);
     let pm = approx_mid_win_prob(s.mid_rank);
     let pb = approx_back_win_prob(s.back_rank);
@@ -144,17 +147,26 @@ pub fn select_actions(pareto: &[Setting], mode: ActionMode, out: &mut Vec<Settin
                     .collect();
                 scored.sort_unstable_by(|a, b| b.1.total_cmp(&a.1));
                 let mut chosen = Vec::with_capacity(MAX_FULL_PARETO_ACTIONS);
-                // Always include MaxBack (index 0) and MaxFront.
-                chosen.push(0usize);
-                let max_f = pareto
-                    .iter()
-                    .enumerate()
-                    .max_by_key(|(_, s)| (s.front_rank, s.mid_rank, s.back_rank))
-                    .map(|(i, _)| i)
-                    .unwrap_or(0);
-                if !chosen.contains(&max_f) {
-                    chosen.push(max_f);
+            // Always include MaxBack (index 0), MaxFront, and any declare-natural option.
+            chosen.push(0usize);
+            if let Some((nat_i, _)) = pareto
+                .iter()
+                .enumerate()
+                .find(|(_, s)| s.natural != NaturalHand::None)
+            {
+                if !chosen.contains(&nat_i) {
+                    chosen.push(nat_i);
                 }
+            }
+            let max_f = pareto
+                .iter()
+                .enumerate()
+                .max_by_key(|(_, s)| (s.front_rank, s.mid_rank, s.back_rank))
+                .map(|(i, _)| i)
+                .unwrap_or(0);
+            if !chosen.contains(&max_f) {
+                chosen.push(max_f);
+            }
                 for (i, _) in scored {
                     if chosen.len() >= MAX_FULL_PARETO_ACTIONS {
                         break;
@@ -219,6 +231,20 @@ pub fn select_actions(pareto: &[Setting], mode: ActionMode, out: &mut Vec<Settin
             }
             if !chosen_idx.contains(&best_i) {
                 chosen_idx.push(best_i);
+            }
+
+            // Always preserve any declare-natural option (when --naturals is enabled).
+            if let Some((nat_i, _)) = pareto
+                .iter()
+                .enumerate()
+                .find(|(_, s)| s.natural != NaturalHand::None)
+            {
+                if !chosen_idx.contains(&nat_i) {
+                    if chosen_idx.len() >= MAX_ABSTRACT_ACTIONS {
+                        chosen_idx.pop();
+                    }
+                    chosen_idx.push(nat_i);
+                }
             }
 
             for i in chosen_idx {
@@ -436,7 +462,9 @@ pub fn infoset_key_a1(candidates: &[Setting]) -> u64 {
         .unwrap();
     let mf = front_tier_a1(s_max_f.front_rank); // 0..6 (3 bits)
 
-    // Pack into 23 bits + tag bit 1 so it is never EMPTY_KEY (u64::MAX).
+    let has_natural = u64::from(candidates.iter().any(|s| s.natural != NaturalHand::None));
+
+    // Pack into 24 bits + tag bit 1 so it is never EMPTY_KEY (u64::MAX).
     let key = 1u64
         | (n_act << 1)
         | (f0 << 6)
@@ -444,7 +472,8 @@ pub fn infoset_key_a1(candidates: &[Setting]) -> u64 {
         | (b0 << 12)
         | (alt_dir << 15)
         | (alt_gap << 18)
-        | (mf << 20);
+        | (mf << 20)
+        | (has_natural << 23);
     debug_assert_ne!(key, u64::MAX);
     key
 }
@@ -482,6 +511,8 @@ pub fn infoset_key_a2(candidates: &[Setting]) -> u64 {
         (f0, m0, b0, 0)
     };
 
+    let has_natural = u64::from(candidates.iter().any(|s| s.natural != NaturalHand::None));
+
     let key = 2u64
         | (n_act << 2)
         | (f0 << 7)
@@ -490,7 +521,8 @@ pub fn infoset_key_a2(candidates: &[Setting]) -> u64 {
         | (f1 << 19)
         | (m1 << 23)
         | (b1 << 27)
-        | (alt_gap << 31);
+        | (alt_gap << 31)
+        | (has_natural << 33);
     debug_assert_ne!(key, u64::MAX);
     key
 }
