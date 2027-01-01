@@ -150,10 +150,9 @@ struct VariantsReport {
 fn evaluate_opening_vs_random(
     game: &TicTacToeGame,
     solution: &ExactSolution<Board>,
-    trap_max: &ExactTrapMaximizer,
+    trap_max: &ExactTrapMaximizer<Board, Action>,
     opening: Action,
 ) -> OutcomeDistribution {
-    let after_open = game.apply_action(&Board::EMPTY, opening);
     // Evaluate playing `opening` on ply 0 and then `trap_max` thereafter.
     let rep = verify_policy(game, solution, 0, |b| {
         if b.ply() == 0 {
@@ -162,7 +161,6 @@ fn evaluate_opening_vs_random(
             trap_max.choose(b)
         }
     });
-    let _ = after_open;
     rep.vs_random
 }
 
@@ -303,7 +301,8 @@ fn run_human() -> HumanReport {
         },
         NamedPolicyReport {
             name: "H3".to_string(),
-            description: "Trap-maximizing optimal human policy (Corner opening + H2)".to_string(),
+            description: "Trap-maximizing optimal human policy (Corner opening + H2-compact)"
+                .to_string(),
             as_x: h3_x,
             as_o: h3_o,
         },
@@ -335,7 +334,7 @@ fn run_variants() -> VariantsReport {
 
         let (human_p0_name, human_p0_report) = match variant {
             Variant::Standard => (
-                Some("H3 (Corner + Newell-Simon)".to_string()),
+                Some("H3 (Corner + H2-compact)".to_string()),
                 Some(verify_policy(&game, &sol, 0, policy_h3_corner_trap)),
             ),
             Variant::Misere => (
@@ -477,4 +476,23 @@ fn main() -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cli_solve_and_verify_succeed_for_all_variants() {
+        for variant in [Variant::Standard, Variant::Misere, Variant::Wild] {
+            let solve = build_solve_report(variant);
+            assert_eq!(solve.openings.len(), 3);
+            let verify = run_verify(variant);
+            assert!(verify.all_passed, "verify failed for {variant:?}");
+        }
+        let human = run_human();
+        assert_eq!(human.policies.len(), 5);
+        let variants = run_variants();
+        assert_eq!(variants.entries.len(), 3);
+    }
 }

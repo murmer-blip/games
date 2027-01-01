@@ -166,12 +166,14 @@ impl Board {
     /// Returns `true` if `sq` is empty.
     #[inline]
     pub const fn is_empty(self, sq: u8) -> bool {
+        debug_assert!(sq < 9, "square index out of range");
         (self.occupied() & (1u16 << sq)) == 0
     }
 
     /// Returns the mark at `sq`, if any.
     #[inline]
     pub const fn cell(self, sq: u8) -> Option<Mark> {
+        debug_assert!(sq < 9, "square index out of range");
         let bit = 1u16 << sq;
         if (self.x_mask & bit) != 0 {
             Some(Mark::X)
@@ -185,6 +187,7 @@ impl Board {
     /// Places `action.mark` at `action.sq`.
     #[inline]
     pub const fn apply(self, action: Action) -> Self {
+        debug_assert!(action.sq < 9, "square index out of range");
         let bit = 1u16 << action.sq;
         match action.mark {
             Mark::X => Self {
@@ -294,6 +297,7 @@ impl Board {
     /// Opposite square across the center (`0<->8`, `1<->7`, `2<->6`, `3<->5`, `4<->4`).
     #[inline]
     pub const fn opposite_sq(sq: u8) -> u8 {
+        debug_assert!(sq < 9, "square index out of range");
         8 - sq
     }
 
@@ -341,9 +345,11 @@ impl Board {
             let bit = 1u16 << sq;
             if (empty & bit) != 0 {
                 let next = self.apply(Action::new(sq, mark));
-                let threats = next.immediate_winning_squares(mark);
-                if threats != 0 && (threats & forbidden_reply_mask) == 0 {
-                    forcing |= bit;
+                if !next.has_three(mark) {
+                    let threats = next.immediate_winning_squares(mark);
+                    if threats != 0 && (threats & forbidden_reply_mask) == 0 {
+                        forcing |= bit;
+                    }
                 }
             }
         }
@@ -454,7 +460,12 @@ impl PerfectInfoGame for TicTacToeGame {
 
     #[inline]
     fn apply_action(&self, state: &Self::State, action: Self::Action) -> Self::State {
+        debug_assert!(action.sq < 9, "square index out of range");
         debug_assert!(state.is_empty(action.sq), "square already occupied");
+        debug_assert!(
+            self.variant == Variant::Wild || action.mark == state.mark_to_move(),
+            "wrong mark for current player"
+        );
         state.apply(action)
     }
 
@@ -590,7 +601,64 @@ mod tests {
 
         let wild = TicTacToeGame::new(Variant::Wild);
         let w_sol = solve_exact(&wild);
-        // In Wild 3x3, Player 0 has a forced win!
+        // In Wild 3x3, Player 0 has a forced win in 7 plies by opening Center with either mark.
         assert_eq!(w_sol.stats.root_value, 1);
+        assert_eq!(w_sol.stats.root_dtm, 7);
+        let w_opt = w_sol.optimal_actions(&wild, &Board::EMPTY);
+        assert_eq!(
+            w_opt,
+            vec![Action::new(CENTER, Mark::X), Action::new(CENTER, Mark::O)]
+        );
+    }
+
+    #[test]
+    fn standard_opening_reply_sets_match_theory() {
+        let game = TicTacToeGame::standard();
+        let sol = solve_exact(&game);
+
+        // Corner opening (sq 0): only Center (4) draws.
+        let after_corner = Board::EMPTY.apply(Action::new(0, Mark::X));
+        let corner_opt: Vec<u8> = sol
+            .optimal_actions(&game, &after_corner)
+            .into_iter()
+            .map(|a| a.sq)
+            .collect();
+        assert_eq!(corner_opt, vec![4]);
+
+        // Center opening (sq 4): all 4 corners draw.
+        let after_center = Board::EMPTY.apply(Action::new(4, Mark::X));
+        let center_opt: Vec<u8> = sol
+            .optimal_actions(&game, &after_center)
+            .into_iter()
+            .map(|a| a.sq)
+            .collect();
+        assert_eq!(center_opt, vec![0, 2, 6, 8]);
+
+        // Edge opening (sq 1): 2 adjacent corners (0, 2), center (4), and opposite edge (7) draw.
+        let after_edge = Board::EMPTY.apply(Action::new(1, Mark::X));
+        let edge_opt: Vec<u8> = sol
+            .optimal_actions(&game, &after_edge)
+            .into_iter()
+            .map(|a| a.sq)
+            .collect();
+        assert_eq!(edge_opt, vec![0, 2, 4, 7]);
+    }
+
+    #[test]
+    fn tactical_helpers_detect_wins_forks_and_safe_forcing_moves() {
+        // Opposite-corner trap: X at 0 and 8, O at 4.
+        let trap = Board::EMPTY
+            .apply(Action::new(0, Mark::X))
+            .apply(Action::new(4, Mark::O))
+            .apply(Action::new(8, Mark::X));
+        assert_eq!(trap.immediate_winning_squares(Mark::X), 0);
+        assert_eq!(trap.immediate_winning_squares(Mark::O), 0);
+        // X threatens forks at both remaining corners (2 and 6).
+        assert_eq!(trap.fork_squares(Mark::X), (1 << 2) | (1 << 6));
+        // O's safe forcing moves are the 4 edges (1, 3, 5, 7), forcing X to block the opposite edge.
+        assert_eq!(
+            trap.safe_forcing_squares(Mark::O, trap.fork_squares(Mark::X)),
+            (1 << 1) | (1 << 3) | (1 << 5) | (1 << 7)
+        );
     }
 }

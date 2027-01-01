@@ -29,6 +29,12 @@ Solved **completely and exactly** via memoized negamax with full dihedral ($D_4$
 
 At every turn, scan down the list and play the **first rule that applies**:
 
+#### Tier 1 — Minimal 5-Rule Casual Play (`H1`, Dropping Fork Rules)
+
+Most casual players use a 5-rule list (`Win → Block → Center → Corner → Edge`) without fork detection. Exhaustive verification shows:
+- **As `X`:** Still **0 losses** (`expl = 0`), missing only `1/67` forced-win opportunity after an `O` blunder.
+- **As `O`:** **Loses (`expl = 1`, worst-case `−1`)**! Against `X: corner → O: center → X: opposite corner`, `H1` takes a corner instead of an edge, walking straight into `X`'s fork.
+
 #### Tier 2 — Compact 6-Rule Zero-Loss Strategy (`H2-compact`, Recommended)
 
 1. **Win:** If you have 2-in-a-row with an empty third square, take it to win immediately.
@@ -43,12 +49,6 @@ At every turn, scan down the list and play the **first rule that applies**:
 **Exhaustive guarantee:** Across the entire game tree, `H2-compact` achieves **0 losses (`exact_exploitability = 0`)** and **0 suboptimal moves** (`0/70` reachable decision states as `X`, `0/292` as `O`) against **every** possible opponent — meaning it never loses to an optimal adversary *and* always punishes every opponent mistake with a forced win when one exists.
 
 *(Note: The classic 8-rule Newell & Simon (1972) list `H2` inserts "Opposite corner" between Center and Empty Corner; our exhaustive check shows dropping it in `H2-compact` keeps 0 losses and 0 blunders while actually **improving** `X`'s win rate vs. a uniform-random opponent from `95.83%` to `97.40%`.)*
-
-#### Tier 1 — What Happens If You Drop Fork Rules? (`H1`, 5-Rule Casual Play)
-
-Most casual players use a 5-rule list (`Win → Block → Center → Corner → Edge`) without fork detection. Exhaustive verification shows:
-- **As `X`:** Still **0 losses** (`expl = 0`), missing only `1/67` forced-win opportunity after an `O` blunder.
-- **As `O`:** **Loses (`expl = 1`, worst-case `−1`)**! Against `X: corner → O: center → X: opposite corner`, `H1` takes a corner instead of an edge, walking straight into `X`'s fork.
 
 #### Tier 3 — Trap-Maximizing Human Play vs. Fallible Opponents (`H3`)
 
@@ -133,7 +133,7 @@ The CLI exposes two optional non-default variants via `--variant`: **`misere`** 
    - **2-rule optimal human strategy for `X` (`MisereMirror`):**
      1. Open in the **Center** (`4`).
      2. On every subsequent turn, **mirror `O`'s move across the center** (`8 − sq`).
-     - Because `X` holds the center and always answers `O`'s move at `sq` by playing `8 − sq`, `X` never places marks on opposite sides of the center (ruling out every line through the center) and every outer row/column is blocked by at least one `O` before `X` can place three in a row. Exhaustive verification confirms `MisereMirror` achieves **`exact_exploitability = 0`** (`0.00%` loss against every possible `O`, `50.00%` win / `50.00%` draw against a random `O`).
+     - Because `X` holds the center and always answers `O`'s move at `sq` by playing `8 − sq`, `X` never places marks on opposite sides of the center (ruling out every line through the center) and every outer row/column is blocked by at least one `O` before `X` can place three in a row. Exhaustive verification confirms `MisereMirror` achieves **`exact_exploitability = 0`** (`0.00%` loss against every possible `O`, `50.00%` win / `50.00%` draw against a random `O`; pure mirroring settles for a safe draw in `8/173` reachable states where `O` blundered into a forced loss).
 
 2. **Wild Tic-Tac-Toe (`--variant wild` — either player may place `X` or `O`; 3-in-a-row of either wins):**
    - **Game value flips from Draw (`0`) to Forced First-Player Win (`+1`):** Because `P0` can use *either* mark to complete a line, `P0` wins in at most `7` plies (`DTM = 7`). The state space grows to `18,753` raw states (`1,359` canonical states under $D_4 \times \mathbb{Z}_2$ spatial + mark-swap symmetry, `13.80×` reduction), and **Center (`4`)** (with either `X` or `O`) is the unique winning opening.
@@ -149,7 +149,7 @@ The CLI exposes two optional non-default variants via `--variant`: **`misere`** 
 
 This directory contains a 3-crate Rust workspace (`crates/`), reusing shared libraries from [`../libs/`](../libs/), plus an end-to-end runner script (`scripts/`):
 
-- `../libs/game-search` — Generic `PerfectInfoGame` trait, exact memoized negamax solver with symmetry canonicalization & DTM tie-breaking, independent alpha-beta verifier, and exhaustive raw-state policy verification engine.
+- `../libs/game-search` — Generic `PerfectInfoGame` trait, exact memoized negamax solver with symmetry canonicalization & DTM tie-breaking, independent alpha-beta verifier, `ExactTrapMaximizer`, and exhaustive raw-state policy verification engine.
 - `../libs/game-eval` — Atomic JSON/file writers and evaluation statistics.
 - `crates/ttt-core` — Bitboard `Board`, `WIN_LINES`, $D_4$ (and $D_4 \times \mathbb{Z}_2$) symmetries, tactical helpers (immediate wins, forks, safe forcing moves), and `TicTacToeGame` (`standard`, `misere`, `wild`).
 - `crates/ttt-human` — Tiered human-memorizable strategies (`H1`, `H2-compact`, `H2`, `H3`, `MisereMirror`, `WildCenterMirror`) and the `ExactTrapMaximizer` benchmark.

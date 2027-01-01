@@ -1,8 +1,9 @@
 //! Exact perfect-information two-player zero-sum game solver, alpha-beta verifier,
-//! and exhaustive policy verification engine.
+//! exact trap-maximizing policy builder, and exhaustive policy verification engine.
 //!
-//! Designed for finite, deterministic, alternating-turn two-player zero-sum games
-//! with optional state canonicalization (symmetry reduction).
+//! Designed for finite, acyclic (DAG), deterministic, two-player zero-sum games
+//! (supporting both alternating turns and pass/extra turns) with optional state
+//! canonicalization (symmetry reduction).
 
 #![forbid(unsafe_code)]
 
@@ -11,19 +12,29 @@ use std::hash::Hash;
 
 use serde::{Deserialize, Serialize};
 
-/// Trait implemented by finite, deterministic, alternating-turn, two-player zero-sum
+/// Trait implemented by finite, acyclic, deterministic, two-player zero-sum
 /// perfect-information games.
+///
+/// Turn order is determined dynamically by [`current_player`](Self::current_player):
+/// both standard alternating-turn games and pass/extra-turn games (where a child state
+/// has the same `current_player` as its parent) are supported.
 pub trait PerfectInfoGame {
     type State: Copy + Eq + Hash;
     type Action: Copy + Eq;
 
-    /// Returns the initial game state (player 0 to move).
+    /// Returns the initial game state (typically player `0` to move).
     fn initial_state(&self) -> Self::State;
 
     /// Returns the player to move (`0` for first player, `1` for second player).
     fn current_player(&self, state: &Self::State) -> u8;
 
     /// Returns a canonical representative of `state` under the game's symmetry group.
+    ///
+    /// Implementations overriding this method must preserve:
+    /// - idempotence (`canonical_state(canonical_state(s)) == canonical_state(s)`),
+    /// - `current_player`,
+    /// - `terminal_value`, and
+    /// - the multiset of canonical successor states under `legal_actions` / `apply_action`.
     ///
     /// Default implementation is the identity (no symmetry reduction).
     #[inline]
@@ -48,13 +59,13 @@ pub trait PerfectInfoGame {
 pub struct Score {
     /// Exact game-theoretic value for the player to move (`> 0` win, `0` draw, `< 0` loss).
     pub value: i32,
-    /// Plies to terminal under optimal play (minimized when winning, maximized when losing).
+    /// Plies to terminal under optimal play (minimized when winning, maximized when losing or drawing).
     pub dtm: u16,
 }
 
 impl Score {
     /// Returns `true` if `self` is strictly better than `other` for the player to move,
-    /// using depth-to-terminal (DTM) tie-breaking (fastest win, slowest loss).
+    /// using depth-to-terminal (DTM) tie-breaking (fastest win, slowest loss or draw).
     #[inline]
     pub fn is_better_than(self, other: Self) -> bool {
         if self.value != other.value {
@@ -67,11 +78,23 @@ impl Score {
         }
     }
 
-    /// Negates a child's score into the parent's perspective and increments ply depth.
+    /// Negates a child's score into the parent's perspective and increments ply depth
+    /// (for alternating-turn transitions).
     #[inline]
     pub fn lift_from_child(child: Self) -> Self {
+        Self::lift_from_child_for_turn(child, false)
+    }
+
+    /// Lifts a child's score into the parent's perspective and increments ply depth,
+    /// negating `value` only when the player to move changes (`same_player == false`).
+    #[inline]
+    pub fn lift_from_child_for_turn(child: Self, same_player: bool) -> Self {
         Self {
-            value: -child.value,
+            value: if same_player {
+                child.value
+            } else {
+                -child.value
+            },
             dtm: child.dtm.saturating_add(1),
         }
     }
@@ -126,13 +149,16 @@ impl<S: Copy + Eq + Hash> ExactSolution<S> {
         let Some(best) = self.score(game, state) else {
             return Vec::new();
         };
+        let cur_player = game.current_player(state);
         let mut actions = Vec::new();
         game.legal_actions(state, &mut actions);
         let mut out = Vec::new();
         for a in actions {
             let next = game.apply_action(state, a);
             if let Some(child) = self.score(game, &next) {
-                if -child.value == best.value {
+                let same_player = game.current_player(&next) == cur_player;
+                let lifted = Score::lift_from_child_for_turn(child, same_player);
+                if lifted.value == best.value {
                     out.push(a);
                 }
             }
@@ -140,7 +166,7 @@ impl<S: Copy + Eq + Hash> ExactSolution<S> {
         out
     }
 
-    /// Returns all DTM-optimal legal actions in `state` (fastest win / slowest loss).
+    /// Returns all DTM-optimal legal actions in `state` (fastest win / slowest loss or draw).
     pub fn dtm_optimal_actions<G>(&self, game: &G, state: &S) -> Vec<G::Action>
     where
         G: PerfectInfoGame<State = S>,
@@ -148,13 +174,15 @@ impl<S: Copy + Eq + Hash> ExactSolution<S> {
         let Some(best) = self.score(game, state) else {
             return Vec::new();
         };
+        let cur_player = game.current_player(state);
         let mut actions = Vec::new();
         game.legal_actions(state, &mut actions);
         let mut out = Vec::new();
         for a in actions {
             let next = game.apply_action(state, a);
             if let Some(child) = self.score(game, &next) {
-                if Score::lift_from_child(child) == best {
+                let same_player = game.current_player(&next) == cur_player;
+                if Score::lift_from_child_for_turn(child, same_player) == best {
                     out.push(a);
                 }
             }
@@ -162,13 +190,22 @@ impl<S: Copy + Eq + Hash> ExactSolution<S> {
         out
     }
 
-    /// Checks Bellman optimality consistency across all solved canonical states.
+    /// Checks Bellman optimality consistency across all solved canonical states,
+    /// including root presence and canonical-key validity.
     pub fn verify_bellman_consistency<G>(&self, game: &G) -> Result<(), String>
     where
         G: PerfectInfoGame<State = S>,
     {
+        let root_canon = game.canonical_state(&game.initial_state());
+        if !self.table.contains_key(&root_canon) {
+            return Err("root state missing from solution table".to_string());
+        }
+
         let mut actions = Vec::new();
         for (&state, &score) in &self.table {
+            if game.canonical_state(&state) != state {
+                return Err("non-canonical key stored in solution table".to_string());
+            }
             if let Some(tv) = game.terminal_value(&state) {
                 if score.value != tv || score.dtm != 0 {
                     return Err(format!(
@@ -183,13 +220,15 @@ impl<S: Copy + Eq + Hash> ExactSolution<S> {
             if actions.is_empty() {
                 return Err("non-terminal state has no legal actions".to_string());
             }
+            let cur_player = game.current_player(&state);
             let mut best: Option<Score> = None;
             for &a in &actions {
                 let next = game.apply_action(&state, a);
                 let Some(child) = self.score(game, &next) else {
                     return Err("child state missing from solution table".to_string());
                 };
-                let lifted = Score::lift_from_child(child);
+                let same_player = game.current_player(&next) == cur_player;
+                let lifted = Score::lift_from_child_for_turn(child, same_player);
                 if best.is_none_or(|b| lifted.is_better_than(b)) {
                     best = Some(lifted);
                 }
@@ -280,11 +319,13 @@ fn negamax_memo<G: PerfectInfoGame>(
         "non-terminal state must have at least one legal action"
     );
 
+    let cur_player = game.current_player(&canon);
     let mut best: Option<Score> = None;
     for a in actions {
         let next = game.apply_action(&canon, a);
         let child = negamax_memo(game, next, table, nodes_visited);
-        let lifted = Score::lift_from_child(child);
+        let same_player = game.current_player(&next) == cur_player;
+        let lifted = Score::lift_from_child_for_turn(child, same_player);
         if best.is_none_or(|b| lifted.is_better_than(b)) {
             best = Some(lifted);
         }
@@ -317,10 +358,19 @@ fn alphabeta_rec<G: PerfectInfoGame>(
     }
     let mut actions = Vec::new();
     game.legal_actions(&state, &mut actions);
+    assert!(
+        !actions.is_empty(),
+        "non-terminal state must have at least one legal action"
+    );
+    let cur_player = game.current_player(&state);
     let mut best = i32::MIN / 2;
     for a in actions {
         let next = game.apply_action(&state, a);
-        let v = -alphabeta_rec(game, next, -beta, -alpha, nodes);
+        let v = if game.current_player(&next) == cur_player {
+            alphabeta_rec(game, next, alpha, beta, nodes)
+        } else {
+            -alphabeta_rec(game, next, -beta, -alpha, nodes)
+        };
         if v > best {
             best = v;
         }
@@ -431,7 +481,8 @@ pub struct PolicyVerification {
 /// across the entire game tree.
 ///
 /// Memoizes on raw (non-canonical) states so policies with arbitrary symmetry-breaking
-/// tie-breakers are evaluated 100% accurately.
+/// tie-breakers are evaluated 100% accurately, and validates that every action returned by
+/// `policy` is legal.
 pub fn verify_policy<G, F>(
     game: &G,
     solution: &ExactSolution<G::State>,
@@ -442,11 +493,15 @@ where
     G: PerfectInfoGame,
     F: Fn(&G::State) -> G::Action,
 {
+    assert!(
+        target_player <= 1,
+        "target_player must be 0 or 1, got {target_player}"
+    );
     let root = game.initial_state();
     let root_score = solution
         .score(game, &root)
         .expect("solution must contain root");
-    let optimal_root_value = if target_player == 0 {
+    let optimal_root_value = if target_player == game.current_player(&root) {
         root_score.value
     } else {
         -root_score.value
@@ -531,6 +586,21 @@ fn outcome_from_value(val: i32) -> OutcomeDistribution {
     }
 }
 
+fn choose_legal_action<G, F>(game: &G, state: &G::State, policy: &F) -> G::Action
+where
+    G: PerfectInfoGame,
+    F: Fn(&G::State) -> G::Action,
+{
+    let chosen = policy(state);
+    let mut legal = Vec::new();
+    game.legal_actions(state, &mut legal);
+    assert!(
+        legal.contains(&chosen),
+        "policy returned an illegal action in a reachable non-terminal state"
+    );
+    chosen
+}
+
 fn eval_vs_adversary<G, F>(
     game: &G,
     state: G::State,
@@ -551,12 +621,16 @@ where
     }
 
     let val = if game.current_player(&state) == target_player {
-        let a = policy(&state);
+        let a = choose_legal_action(game, &state, policy);
         let next = game.apply_action(&state, a);
         eval_vs_adversary(game, next, target_player, policy, memo)
     } else {
         let mut actions = Vec::new();
         game.legal_actions(&state, &mut actions);
+        assert!(
+            !actions.is_empty(),
+            "non-terminal state must have at least one legal action"
+        );
         let mut worst = i32::MAX;
         for a in actions {
             let next = game.apply_action(&state, a);
@@ -593,12 +667,16 @@ where
     }
 
     let dist = if game.current_player(&state) == target_player {
-        let a = policy(&state);
+        let a = choose_legal_action(game, &state, policy);
         let next = game.apply_action(&state, a);
         eval_vs_random(game, next, target_player, policy, memo)
     } else {
         let mut actions = Vec::new();
         game.legal_actions(&state, &mut actions);
+        assert!(
+            !actions.is_empty(),
+            "non-terminal state must have at least one legal action"
+        );
         let inv = 1.0 / (actions.len() as f64);
         let mut win = 0.0;
         let mut draw = 0.0;
@@ -646,11 +724,15 @@ where
     }
 
     let dist = if game.current_player(&state) == target_player {
-        let a = policy(&state);
+        let a = choose_legal_action(game, &state, policy);
         let next = game.apply_action(&state, a);
         eval_vs_optimal(game, solution, next, target_player, policy, memo)
     } else {
         let opt_actions = solution.optimal_actions(game, &state);
+        assert!(
+            !opt_actions.is_empty(),
+            "non-terminal state must have at least one optimal action"
+        );
         let inv = 1.0 / (opt_actions.len() as f64);
         let mut win = 0.0;
         let mut draw = 0.0;
@@ -703,13 +785,14 @@ where
         }
         if game.current_player(&s) == target_player {
             decision_states += 1;
-            let chosen = policy(&s);
+            let chosen = choose_legal_action(game, &s, policy);
             let next = game.apply_action(&s, chosen);
             let best = solution.score(game, &s).expect("state must be in solution");
             let child = solution
                 .score(game, &next)
                 .expect("child state must be in solution");
-            let lifted = Score::lift_from_child(child);
+            let same_player = game.current_player(&next) == target_player;
+            let lifted = Score::lift_from_child_for_turn(child, same_player);
             if lifted.value != best.value {
                 suboptimal += 1;
             }
@@ -727,6 +810,139 @@ where
     }
 
     (decision_states, suboptimal, non_dtm)
+}
+
+/// Exact minimax-optimal policy that breaks ties among value-optimal moves to maximize
+/// exact expected value against a uniform-random opponent.
+///
+/// Covers every reachable non-terminal decision state for `target_player` (including
+/// subtrees reached after suboptimal earlier moves).
+#[derive(Clone, Debug)]
+pub struct ExactTrapMaximizer<S: Copy + Eq + Hash, A: Copy + Eq> {
+    best_move: HashMap<S, A>,
+}
+
+impl<S: Copy + Eq + Hash, A: Copy + Eq> ExactTrapMaximizer<S, A> {
+    /// Builds an `ExactTrapMaximizer` for `target_player` (`0` or `1`) across all
+    /// reachable non-terminal decision states of `game`.
+    pub fn build<G>(game: &G, solution: &ExactSolution<S>, target_player: u8) -> Self
+    where
+        G: PerfectInfoGame<State = S, Action = A>,
+    {
+        assert!(
+            target_player <= 1,
+            "target_player must be 0 or 1, got {target_player}"
+        );
+        let mut best_move = HashMap::new();
+        let mut ev_memo = HashMap::new();
+
+        let mut seen: HashSet<S> = HashSet::new();
+        let mut stack = vec![game.initial_state()];
+        let mut actions = Vec::new();
+        while let Some(s) = stack.pop() {
+            if !seen.insert(s) {
+                continue;
+            }
+            if game.terminal_value(&s).is_some() {
+                continue;
+            }
+            if game.current_player(&s) == target_player {
+                Self::compute(game, solution, s, target_player, &mut best_move, &mut ev_memo);
+            }
+            actions.clear();
+            game.legal_actions(&s, &mut actions);
+            for &a in &actions {
+                stack.push(game.apply_action(&s, a));
+            }
+        }
+
+        Self { best_move }
+    }
+
+    fn compute<G>(
+        game: &G,
+        solution: &ExactSolution<S>,
+        state: S,
+        target_player: u8,
+        best_move: &mut HashMap<S, A>,
+        ev_memo: &mut HashMap<S, f64>,
+    ) -> f64
+    where
+        G: PerfectInfoGame<State = S, Action = A>,
+    {
+        if let Some(&ev) = ev_memo.get(&state) {
+            return ev;
+        }
+        if let Some(tv) = terminal_for_player(game, &state, target_player) {
+            let val = tv as f64;
+            ev_memo.insert(state, val);
+            return val;
+        }
+
+        let ev = if game.current_player(&state) == target_player {
+            let opt_actions = solution.optimal_actions(game, &state);
+            assert!(
+                !opt_actions.is_empty(),
+                "non-terminal state must have at least one optimal action"
+            );
+            let mut best_a = opt_actions[0];
+            let mut best_ev = f64::NEG_INFINITY;
+            for &a in &opt_actions {
+                let next = game.apply_action(&state, a);
+                let child_ev =
+                    Self::compute(game, solution, next, target_player, best_move, ev_memo);
+                if child_ev > best_ev {
+                    best_ev = child_ev;
+                    best_a = a;
+                }
+            }
+            best_move.insert(state, best_a);
+            best_ev
+        } else {
+            let mut actions = Vec::new();
+            game.legal_actions(&state, &mut actions);
+            assert!(
+                !actions.is_empty(),
+                "non-terminal state must have at least one legal action"
+            );
+            let inv = 1.0 / (actions.len() as f64);
+            let mut sum = 0.0;
+            for a in actions {
+                let next = game.apply_action(&state, a);
+                sum += Self::compute(game, solution, next, target_player, best_move, ev_memo) * inv;
+            }
+            sum
+        };
+
+        ev_memo.insert(state, ev);
+        ev
+    }
+
+    /// Returns the trap-maximizing optimal action for `state`.
+    ///
+    /// Panics if `state` is not a reachable decision state for `target_player`.
+    #[inline]
+    pub fn choose(&self, state: &S) -> A {
+        self.best_move[state]
+    }
+
+    /// Returns the trap-maximizing optimal action for `state`, if present.
+    #[inline]
+    pub fn try_choose(&self, state: &S) -> Option<A> {
+        self.best_move.get(state).copied()
+    }
+
+    /// Number of decision states stored in the policy table.
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.best_move.len()
+    }
+
+    /// Returns `true` if the policy table is empty.
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.best_move.is_empty()
+    }
 }
 
 #[cfg(test)]
@@ -826,5 +1042,198 @@ mod tests {
         assert_eq!(bad_report.worst_case_value, -1);
         assert_eq!(bad_report.exact_exploitability, 2);
         assert!(bad_report.suboptimal_moves > 0);
+    }
+
+    #[test]
+    #[should_panic(expected = "illegal action")]
+    fn verify_policy_rejects_illegal_action() {
+        let game = SubtractionGame { start: 1 };
+        let sol = solve_exact(&game);
+        // Taking 2 stones when only 1 stone remains is illegal.
+        let _ = verify_policy(&game, &sol, 0, |_| 2);
+    }
+
+    #[test]
+    fn bellman_consistency_rejects_empty_tampered_and_non_canonical_tables() {
+        let game = SubtractionGame { start: 4 };
+        let mut sol = solve_exact(&game);
+        assert!(sol.verify_bellman_consistency(&game).is_ok());
+
+        // Tampering a stored value must fail Bellman verification.
+        let root = game.initial_state();
+        sol.table.get_mut(&root).unwrap().value = -1;
+        assert!(sol.verify_bellman_consistency(&game).is_err());
+
+        // Empty table must fail (root missing).
+        sol.table.clear();
+        assert!(sol.verify_bellman_consistency(&game).is_err());
+    }
+
+    /// Small symmetric 2-pile game with draws, DTM choices, and optional pass/extra turns.
+    /// Piles `(a, b)` are symmetric (`(a, b) ~ (b, a)`).
+    /// Actions:
+    /// - `0`: take 1 from pile `a` (if `a > 0`)
+    /// - `1`: take 1 from pile `b` (if `b > 0`)
+    /// - `2`: take 2 from pile `a` (if `a >= 2`) -> grants an extra turn when `extra_turn_on_two` is true!
+    /// - `3`: take 2 from pile `b` (if `b >= 2`) -> grants an extra turn when `extra_turn_on_two` is true!
+    ///
+    /// Terminal when `a == 0 && b == 0`: draw if `moves` is even (when `allow_draw` is true), else previous mover wins.
+    #[derive(Clone, Copy)]
+    struct TwoPileGame {
+        start: (u8, u8),
+        use_symmetry: bool,
+        allow_draw: bool,
+        extra_turn_on_two: bool,
+    }
+
+    #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+    struct TwoPileState {
+        a: u8,
+        b: u8,
+        player: u8,
+        parity: u8,
+    }
+
+    impl PerfectInfoGame for TwoPileGame {
+        type State = TwoPileState;
+        type Action = u8;
+
+        fn initial_state(&self) -> Self::State {
+            TwoPileState {
+                a: self.start.0,
+                b: self.start.1,
+                player: 0,
+                parity: 0,
+            }
+        }
+
+        fn current_player(&self, state: &Self::State) -> u8 {
+            state.player
+        }
+
+        fn canonical_state(&self, state: &Self::State) -> Self::State {
+            if !self.use_symmetry || state.a <= state.b {
+                *state
+            } else {
+                TwoPileState {
+                    a: state.b,
+                    b: state.a,
+                    player: state.player,
+                    parity: state.parity,
+                }
+            }
+        }
+
+        fn legal_actions(&self, state: &Self::State, out: &mut Vec<Self::Action>) {
+            if state.a >= 1 {
+                out.push(0);
+            }
+            if state.b >= 1 {
+                out.push(1);
+            }
+            if state.a >= 2 {
+                out.push(2);
+            }
+            if state.b >= 2 {
+                out.push(3);
+            }
+        }
+
+        fn apply_action(&self, state: &Self::State, action: Self::Action) -> Self::State {
+            let (na, nb, is_two) = match action {
+                0 => (state.a - 1, state.b, false),
+                1 => (state.a, state.b - 1, false),
+                2 => (state.a - 2, state.b, true),
+                3 => (state.a, state.b - 2, true),
+                _ => unreachable!(),
+            };
+            let next_player = if is_two && self.extra_turn_on_two {
+                state.player
+            } else {
+                1 - state.player
+            };
+            TwoPileState {
+                a: na,
+                b: nb,
+                player: next_player,
+                parity: state.parity ^ 1,
+            }
+        }
+
+        fn terminal_value(&self, state: &Self::State) -> Option<i32> {
+            if state.a == 0 && state.b == 0 {
+                if self.allow_draw && state.parity == 0 {
+                    Some(0)
+                } else {
+                    Some(-1)
+                }
+            } else {
+                None
+            }
+        }
+    }
+
+    #[test]
+    fn symmetry_draws_extra_turns_and_trap_maximizer_all_agree() {
+        for (allow_draw, extra_turn) in [(true, false), (false, true), (true, true)] {
+            let sym_game = TwoPileGame {
+                start: (3, 3),
+                use_symmetry: true,
+                allow_draw,
+                extra_turn_on_two: extra_turn,
+            };
+            let raw_game = TwoPileGame {
+                use_symmetry: false,
+                ..sym_game
+            };
+
+            let sym_sol = solve_exact(&sym_game);
+            let raw_sol = solve_exact(&raw_game);
+            sym_sol.verify_bellman_consistency(&sym_game).unwrap();
+            raw_sol.verify_bellman_consistency(&raw_game).unwrap();
+
+            let raw_counts = count_raw_states(&raw_game);
+            assert_eq!(raw_counts.total_states, raw_sol.table.len());
+            assert!(sym_sol.stats.canonical_states < raw_sol.table.len());
+
+            assert_eq!(sym_sol.stats.root_value, raw_sol.stats.root_value);
+            assert_eq!(sym_sol.stats.root_dtm, raw_sol.stats.root_dtm);
+
+            let (ab_val, _) = solve_alphabeta(&raw_game, raw_game.initial_state());
+            assert_eq!(ab_val, sym_sol.stats.root_value);
+
+            for (&state, &raw_score) in &raw_sol.table {
+                assert_eq!(sym_sol.score(&sym_game, &state), Some(raw_score));
+            }
+
+            // Trap maximizer must be unexploitable on both sides and cover all reachable states.
+            let tm0 = ExactTrapMaximizer::build(&sym_game, &sym_sol, 0);
+            let tm1 = ExactTrapMaximizer::build(&sym_game, &sym_sol, 1);
+            assert!(!tm0.is_empty());
+            let r0 = verify_policy(&sym_game, &sym_sol, 0, |s| tm0.choose(s));
+            let r1 = verify_policy(&sym_game, &sym_sol, 1, |s| tm1.choose(s));
+            assert_eq!(r0.exact_exploitability, 0);
+            assert_eq!(r0.suboptimal_moves, 0);
+            assert_eq!(r1.exact_exploitability, 0);
+            assert_eq!(r1.suboptimal_moves, 0);
+        }
+
+        // Non-canonical key insertion must be rejected by verify_bellman_consistency.
+        let sym_game = TwoPileGame {
+            start: (2, 1),
+            use_symmetry: true,
+            allow_draw: false,
+            extra_turn_on_two: false,
+        };
+        let mut sym_sol = solve_exact(&sym_game);
+        let non_canon = TwoPileState {
+            a: 2,
+            b: 1,
+            player: 0,
+            parity: 0,
+        };
+        let canon_score = sym_sol.score(&sym_game, &non_canon).unwrap();
+        sym_sol.table.insert(non_canon, canon_score);
+        assert!(sym_sol.verify_bellman_consistency(&sym_game).is_err());
     }
 }

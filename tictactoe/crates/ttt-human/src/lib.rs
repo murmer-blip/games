@@ -3,10 +3,9 @@
 
 #![forbid(unsafe_code)]
 
-use std::collections::HashMap;
+use ttt_core::{Action, Board, Mark, CENTER, CORNERS, EDGES};
 
-use game_search::{ExactSolution, PerfectInfoGame};
-use ttt_core::{Action, Board, Mark, TicTacToeGame, CENTER, CORNERS, EDGES};
+pub use game_search::ExactTrapMaximizer;
 
 /// Picks the lowest-index square present in `mask`, if any.
 #[inline]
@@ -178,89 +177,6 @@ pub fn policy_h3_corner_trap(board: &Board) -> Action {
     policy_h2_compact(board)
 }
 
-/// Exact minimax-optimal policy that breaks ties among value-optimal moves to maximize
-/// exact win probability (EV) against a uniform-random opponent.
-#[derive(Clone, Debug)]
-pub struct ExactTrapMaximizer {
-    best_move: HashMap<Board, Action>,
-}
-
-impl ExactTrapMaximizer {
-    pub fn build(
-        game: &TicTacToeGame,
-        solution: &ExactSolution<Board>,
-        target_player: u8,
-    ) -> Self {
-        let mut best_move = HashMap::new();
-        let mut ev_memo = HashMap::new();
-        Self::compute(
-            game,
-            solution,
-            game.initial_state(),
-            target_player,
-            &mut best_move,
-            &mut ev_memo,
-        );
-        Self { best_move }
-    }
-
-    fn compute(
-        game: &TicTacToeGame,
-        solution: &ExactSolution<Board>,
-        state: Board,
-        target_player: u8,
-        best_move: &mut HashMap<Board, Action>,
-        ev_memo: &mut HashMap<Board, f64>,
-    ) -> f64 {
-        if let Some(&ev) = ev_memo.get(&state) {
-            return ev;
-        }
-        if let Some(tv) = game.terminal_value(&state) {
-            let val = if game.current_player(&state) == target_player {
-                tv as f64
-            } else {
-                (-tv) as f64
-            };
-            ev_memo.insert(state, val);
-            return val;
-        }
-
-        let ev = if game.current_player(&state) == target_player {
-            let opt_actions = solution.optimal_actions(game, &state);
-            let mut best_a = opt_actions[0];
-            let mut best_ev = f64::NEG_INFINITY;
-            for &a in &opt_actions {
-                let next = game.apply_action(&state, a);
-                let child_ev =
-                    Self::compute(game, solution, next, target_player, best_move, ev_memo);
-                if child_ev > best_ev {
-                    best_ev = child_ev;
-                    best_a = a;
-                }
-            }
-            best_move.insert(state, best_a);
-            best_ev
-        } else {
-            let mut actions = Vec::new();
-            game.legal_actions(&state, &mut actions);
-            let inv = 1.0 / (actions.len() as f64);
-            let mut sum = 0.0;
-            for a in actions {
-                let next = game.apply_action(&state, a);
-                sum += Self::compute(game, solution, next, target_player, best_move, ev_memo) * inv;
-            }
-            sum
-        };
-
-        ev_memo.insert(state, ev);
-        ev
-    }
-
-    pub fn choose(&self, board: &Board) -> Action {
-        self.best_move[board]
-    }
-}
-
 /// Optional Misère 3x3 human strategy for X (Player 0):
 /// 1. Open in the Center (`4`).
 /// 2. Thereafter, mirror O's move across the center (`8 - sq`).
@@ -326,7 +242,7 @@ pub fn policy_wild_center_mirror_p0(board: &Board) -> Action {
 mod tests {
     use super::*;
     use game_search::{solve_exact, verify_policy, verify_policy_both_sides};
-    use ttt_core::Variant;
+    use ttt_core::{TicTacToeGame, Variant};
 
     #[test]
     fn h2_and_h3_are_zero_loss_both_sides() {
@@ -377,5 +293,29 @@ mod tests {
         let w_rep = verify_policy(&wild, &w_sol, 0, policy_wild_center_mirror_p0);
         assert_eq!(w_rep.exact_exploitability, 0);
         assert_eq!(w_rep.worst_case_value, 1);
+    }
+
+    #[test]
+    fn exact_trap_maximizer_covers_suboptimal_openings_in_all_variants() {
+        for variant in [Variant::Standard, Variant::Misere, Variant::Wild] {
+            let game = TicTacToeGame::new(variant);
+            let sol = solve_exact(&game);
+            let trap_max = ExactTrapMaximizer::build(&game, &sol, 0);
+
+            // Evaluating all 3 opening classes (including suboptimal Corner/Edge in Misere/Wild)
+            // must succeed without panicking.
+            for open_sq in [0u8, CENTER, 1u8] {
+                let open = Action::new(open_sq, Mark::X);
+                let rep = verify_policy(&game, &sol, 0, |b| {
+                    if b.ply() == 0 {
+                        open
+                    } else {
+                        trap_max.choose(b)
+                    }
+                });
+                let sum = rep.vs_random.win_prob + rep.vs_random.draw_prob + rep.vs_random.loss_prob;
+                assert!((sum - 1.0).abs() < 1e-12, "variant={variant:?} sq={open_sq}");
+            }
+        }
     }
 }

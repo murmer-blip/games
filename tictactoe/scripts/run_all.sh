@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+cd "$(dirname "$0")/.."
 
 # End-to-end exact solve, verification, human-strategy distillation, and variant comparison
 # for 3x3 Tic-Tac-Toe. Runs completely and exactly in < 1 second.
