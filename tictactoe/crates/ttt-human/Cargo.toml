@@ -1,0 +1,9 @@
+[package]
+name = "ttt-human"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+game-search.workspace = true
+serde.workspace = true
+ttt-core = { path = "../ttt-core" }

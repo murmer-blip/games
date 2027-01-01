@@ -80,6 +80,13 @@ name = "game-rng"
 version = "0.1.0"
 
 [[package]]
+name = "game-search"
+version = "0.1.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "game-store"
 version = "0.1.0"
 dependencies = [
