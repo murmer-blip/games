@@ -1,0 +1,8 @@
+[package]
+name = "game-cards"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+game-rng.workspace = true
+serde.workspace = true

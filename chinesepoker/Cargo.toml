@@ -21,6 +21,7 @@ rayon = "1.10"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 game-rng = { path = "../libs/game-rng" }
+game-cards = { path = "../libs/game-cards" }
 game-store = { path = "../libs/game-store" }
 game-cfr = { path = "../libs/game-cfr" }
 game-eval = { path = "../libs/game-eval" }

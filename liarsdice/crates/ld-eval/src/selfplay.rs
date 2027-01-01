@@ -10,8 +10,7 @@ use ld_game::{step_state, BlueprintPolicy, LiarsDiceState, Phase, StoreRef};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
-/// Exact two-sided 95% normal quantile (`Phi^{-1}(0.975)`).
-pub const Z_95: f64 = 1.959_963_984_540_054;
+pub use game_eval::Z_95;
 
 /// Policy extension supporting hit/fallback reporting and optional exact `bid_mask`
 /// (used by `BlueprintPolicy` and `LbrPolicy` for zero-contention fallback tracking).

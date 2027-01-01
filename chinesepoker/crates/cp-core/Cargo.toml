@@ -4,5 +4,6 @@ edition.workspace = true
 version.workspace = true
 
 [dependencies]
+game-cards.workspace = true
 game-rng.workspace = true
 serde.workspace = true

@@ -8,6 +8,7 @@ ld-core = { path = "../ld-core" }
 ld-abs = { path = "../ld-abs" }
 game-store.workspace = true
 game-cfr.workspace = true
+game-eval.workspace = true
 ld-game = { path = "../ld-game" }
 rayon.workspace = true
 serde.workspace = true
