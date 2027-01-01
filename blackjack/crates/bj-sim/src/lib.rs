@@ -2,7 +2,7 @@
 
 #![forbid(unsafe_code)]
 
-use bj_core::{Action, BjPolicy, Hand, Rules};
+use bj_core::{card_blackjack_value, Action, BjPolicy, Hand, Rules};
 use game_cards::Shoe;
 use game_eval::{build_capped_pool, OnlineStats, PairedCrnSummary};
 use game_rng::{derive_seed, Xoshiro256PlusPlus};
@@ -75,10 +75,14 @@ struct ActiveHand {
 }
 
 #[inline]
-fn draw_val(shoe: &mut Shoe, mode: DealMode, rng: &mut Xoshiro256PlusPlus) -> u8 {
+fn draw_val(shoe: &mut Shoe, rules: &Rules, mode: DealMode, rng: &mut Xoshiro256PlusPlus) -> u8 {
+    if rules.num_decks == 0 {
+        // Exact stationary infinite-deck draw: 1/13 each for A, 2..9; 4/13 for 10-value.
+        return ((rng.gen_range_u64(13) as u8) + 1).min(10);
+    }
     match mode {
-        DealMode::FreshShoe => shoe.deal_lazy(rng).blackjack_value(),
-        DealMode::CutCardShoe { .. } => shoe.deal(rng).blackjack_value(),
+        DealMode::FreshShoe => card_blackjack_value(shoe.deal_lazy(rng)),
+        DealMode::CutCardShoe { .. } => card_blackjack_value(shoe.deal(rng)),
     }
 }
 
@@ -90,19 +94,21 @@ pub fn play_round<P: BjPolicy + ?Sized>(
     mode: DealMode,
     rng: &mut Xoshiro256PlusPlus,
 ) -> (f64, f64, bool, bool, bool, bool) {
-    match mode {
-        DealMode::FreshShoe => shoe.reset_fresh_round(),
-        DealMode::CutCardShoe { cut_card_remaining } => {
-            if shoe.needs_reshuffle(cut_card_remaining) {
-                shoe.shuffle(rng);
+    if rules.num_decks > 0 {
+        match mode {
+            DealMode::FreshShoe => shoe.reset_fresh_round(),
+            DealMode::CutCardShoe { cut_card_remaining } => {
+                if shoe.needs_reshuffle(cut_card_remaining) {
+                    shoe.shuffle(rng);
+                }
             }
         }
     }
 
-    let p1 = draw_val(shoe, mode, rng);
-    let d_up = draw_val(shoe, mode, rng);
-    let p2 = draw_val(shoe, mode, rng);
-    let d_hole = draw_val(shoe, mode, rng);
+    let p1 = draw_val(shoe, rules, mode, rng);
+    let d_up = draw_val(shoe, rules, mode, rng);
+    let p2 = draw_val(shoe, rules, mode, rng);
+    let d_hole = draw_val(shoe, rules, mode, rng);
 
     let player_hand = Hand::new_two(p1, p2, false);
     let dealer_bj = (d_up == 1 && d_hole == 10) || (d_up == 10 && d_hole == 1);
@@ -120,8 +126,14 @@ pub fn play_round<P: BjPolicy + ?Sized>(
         return (profit, 1.0, player_bj, false, false, false);
     }
 
+    // Under ENHC (`!dealer_peek`), a player natural still pushes against a dealer natural.
     if player_bj {
-        return (rules.blackjack_payout, 1.0, true, false, false, false);
+        let profit = if dealer_bj {
+            0.0
+        } else {
+            rules.blackjack_payout
+        };
+        return (profit, 1.0, true, false, false, false);
     }
 
     // Play out player hand(s) (supporting splits up to `rules.max_split_hands`).
@@ -145,7 +157,8 @@ pub fn play_round<P: BjPolicy + ?Sized>(
                 break;
             }
             // Split Aces with `hit_split_aces == false` receive exactly 1 card.
-            if h.is_split_ace && !rules.hit_split_aces {
+            let split_ace_locked = h.is_split_ace && !rules.hit_split_aces;
+            if split_ace_locked {
                 // Only allow resplitting Aces if `resplit_aces` is enabled and another Ace arrived.
                 let can_resplit_ace =
                     rules.resplit_aces && h.is_pair() && total_hands < rules.max_split_hands;
@@ -156,13 +169,19 @@ pub fn play_round<P: BjPolicy + ?Sized>(
 
             let can_double = h.num_cards == 2
                 && (!h.is_split_hand || rules.double_after_split)
-                && (!h.is_split_ace || rules.hit_split_aces);
+                && !split_ace_locked;
             let can_split = h.is_pair()
                 && total_hands < rules.max_split_hands
                 && (!h.is_split_ace || rules.resplit_aces);
             let can_surrender = rules.late_surrender && !h.is_split_hand && h.num_cards == 2;
 
             let action = policy.choose_action(h, d_up, can_double, can_split, can_surrender);
+
+            // On a split Ace with `hit_split_aces == false`, the only legal choice besides
+            // resplitting is standing (never hitting).
+            if split_ace_locked && !(action == Action::Split && can_split) {
+                break;
+            }
 
             match action {
                 Action::Stand => break,
@@ -172,18 +191,18 @@ pub fn play_round<P: BjPolicy + ?Sized>(
                     break;
                 }
                 Action::Hit | Action::Surrender => {
-                    let c = draw_val(shoe, mode, rng);
+                    let c = draw_val(shoe, rules, mode, rng);
                     hands[idx].hand.add_card(c);
                 }
                 Action::Double if can_double => {
                     hands[idx].wager *= 2.0;
                     did_double = true;
-                    let c = draw_val(shoe, mode, rng);
+                    let c = draw_val(shoe, rules, mode, rng);
                     hands[idx].hand.add_card(c);
                     break;
                 }
                 Action::Double => {
-                    let c = draw_val(shoe, mode, rng);
+                    let c = draw_val(shoe, rules, mode, rng);
                     hands[idx].hand.add_card(c);
                 }
                 Action::Split if can_split => {
@@ -192,8 +211,8 @@ pub fn play_round<P: BjPolicy + ?Sized>(
                     let is_ace_split = rank == 1;
                     let mut h1 = Hand::new_single(rank, true, is_ace_split);
                     let mut h2 = Hand::new_single(rank, true, is_ace_split);
-                    h1.add_card(draw_val(shoe, mode, rng));
-                    h2.add_card(draw_val(shoe, mode, rng));
+                    h1.add_card(draw_val(shoe, rules, mode, rng));
+                    h2.add_card(draw_val(shoe, rules, mode, rng));
                     hands[idx].hand = h1;
                     hands.push(ActiveHand {
                         hand: h2,
@@ -202,7 +221,7 @@ pub fn play_round<P: BjPolicy + ?Sized>(
                     });
                 }
                 Action::Split => {
-                    let c = draw_val(shoe, mode, rng);
+                    let c = draw_val(shoe, rules, mode, rng);
                     hands[idx].hand.add_card(c);
                 }
             }
@@ -210,14 +229,15 @@ pub fn play_round<P: BjPolicy + ?Sized>(
         idx += 1;
     }
 
-    // Dealer plays only if at least one player hand is live (neither busted nor surrendered).
+    // Dealer plays only if at least one player hand is live (neither busted nor surrendered)
+    // and dealer does not already have a natural Blackjack under ENHC.
     let any_live = hands
         .iter()
         .any(|ah| !ah.surrendered && !ah.hand.is_bust());
 
     let mut dealer_total = 0u8;
     let mut dealer_bust = false;
-    if any_live {
+    if any_live && !dealer_bj {
         let mut d_hand = Hand::new_two(d_up, d_hole, false);
         loop {
             let t = d_hand.total();
@@ -229,7 +249,7 @@ pub fn play_round<P: BjPolicy + ?Sized>(
                 dealer_total = t;
                 break;
             }
-            let c = draw_val(shoe, mode, rng);
+            let c = draw_val(shoe, rules, mode, rng);
             d_hand.add_card(c);
         }
     }
@@ -238,9 +258,12 @@ pub fn play_round<P: BjPolicy + ?Sized>(
     let mut total_wager = 0.0;
     for ah in &hands {
         total_wager += ah.wager;
-        if ah.surrendered {
+        if dealer_bj && !rules.dealer_peek {
+            // Full ENHC: dealer natural BJ beats all non-natural player hands, doubles, splits, and late surrenders.
+            profit -= ah.wager;
+        } else if ah.surrendered {
             profit -= 0.5 * ah.wager;
-        } else if ah.hand.is_bust() || (dealer_bj && !rules.dealer_peek) {
+        } else if ah.hand.is_bust() {
             profit -= ah.wager;
         } else if dealer_bust || ah.hand.total() > dealer_total {
             profit += ah.wager;
@@ -259,6 +282,10 @@ pub fn play_round<P: BjPolicy + ?Sized>(
     )
 }
 
+/// Fixed chunk count for parallel Monte Carlo simulations so results are
+/// bit-for-bit deterministic regardless of `--threads`.
+const MC_CHUNKS: usize = 64;
+
 /// Runs a parallel Monte Carlo simulation of `num_hands` rounds.
 pub fn simulate<P: BjPolicy + ?Sized>(
     policy: &P,
@@ -270,17 +297,17 @@ pub fn simulate<P: BjPolicy + ?Sized>(
 ) -> SimReport {
     let deck_count = rules.num_decks.max(1);
     let pool = build_capped_pool(threads).expect("build rayon pool");
-    let num_workers = pool.current_num_threads();
 
     let combined = pool.install(|| {
-        (0..num_workers)
+        (0..MC_CHUNKS)
             .into_par_iter()
-            .map(|w| {
-                let base = num_hands / (num_workers as u64);
-                let extra = u64::from((w as u64) < (num_hands % (num_workers as u64)));
+            .map(|chunk| {
+                let base = num_hands / (MC_CHUNKS as u64);
+                let extra = u64::from((chunk as u64) < (num_hands % (MC_CHUNKS as u64)));
                 let worker_hands = base + extra;
 
-                let mut rng = Xoshiro256PlusPlus::from_seed(derive_seed(seed, deck_count, w as u32, 0));
+                let mut rng =
+                    Xoshiro256PlusPlus::from_seed(derive_seed(seed, deck_count, chunk as u32, 0));
                 let mut shoe = Shoe::new_shuffled(deck_count, &mut rng);
                 let mut t = WorkerTallies::default();
 
@@ -353,18 +380,17 @@ pub fn evaluate_paired_crn<B: BjPolicy + ?Sized, C: BjPolicy + ?Sized>(
 ) -> PairedCrnSummary {
     let deck_count = rules.num_decks.max(1);
     let pool = build_capped_pool(threads).expect("build rayon pool");
-    let num_workers = pool.current_num_threads();
 
     let diff_stats = pool.install(|| {
-        (0..num_workers)
+        (0..MC_CHUNKS)
             .into_par_iter()
-            .map(|w| {
-                let base = num_hands / (num_workers as u64);
-                let extra = u64::from((w as u64) < (num_hands % (num_workers as u64)));
+            .map(|chunk| {
+                let base = num_hands / (MC_CHUNKS as u64);
+                let extra = u64::from((chunk as u64) < (num_hands % (MC_CHUNKS as u64)));
                 let worker_hands = base + extra;
 
                 let mut master_rng =
-                    Xoshiro256PlusPlus::from_seed(derive_seed(seed, deck_count, w as u32, 1));
+                    Xoshiro256PlusPlus::from_seed(derive_seed(seed, deck_count, chunk as u32, 1));
                 let mut shoe_b = Shoe::new(deck_count);
                 let mut shoe_c = Shoe::new(deck_count);
                 let mut stats = OnlineStats::new();
@@ -373,13 +399,8 @@ pub fn evaluate_paired_crn<B: BjPolicy + ?Sized, C: BjPolicy + ?Sized>(
                     let round_seed = master_rng.next_u64();
                     let mut rng_b = Xoshiro256PlusPlus::from_seed(round_seed);
                     let mut rng_c = Xoshiro256PlusPlus::from_seed(round_seed);
-                    // Ensure identical initial shoe ordering before lazy Fisher-Yates draws.
-                    // Resetting fresh shoe via fresh `Shoe::new` would allocate, so instead
-                    // keep both shoes synchronized by cloning `shoe_b` -> `shoe_c`? Even faster:
-                    // `shoe_c` starts from the same array order if we copy only after swaps, or
-                    // simply sync `shoe_c` from `shoe_b`? Actually, `deal_lazy` draws uniformly
-                    // from any permutation, so if `shoe_b` and `shoe_c` start with the same
-                    // ordering before the round, identical `rng` produces identical card sequence!
+                    // Synchronize both shoes' starting permutation before lazy Fisher-Yates draws
+                    // so identical per-round RNG streams deal the exact same card sequence.
                     shoe_c.clone_from(&shoe_b);
 
                     let (p_b, _, _, _, _, _) = play_round(
@@ -461,5 +482,115 @@ mod tests {
         let summary = evaluate_paired_crn(&AlwaysStand, &AlwaysStand, &rules, 10_000, 99, 2);
         assert_eq!(summary.mean_diff, 0.0);
         assert_eq!(summary.std_error, 0.0);
+    }
+
+    struct SplitAcesThenHit;
+    impl BjPolicy for SplitAcesThenHit {
+        fn name(&self) -> &str {
+            "SplitAcesThenHit"
+        }
+        fn choose_action(
+            &self,
+            hand: &Hand,
+            _: u8,
+            _: bool,
+            can_split: bool,
+            _: bool,
+        ) -> Action {
+            // Split initial A,A, then attempt to Hit any split Ace (even if paired again).
+            if can_split && hand.is_pair() && !hand.is_split_hand && hand.first_card == 1 {
+                Action::Split
+            } else {
+                // Verify split Ace hands with `hit_split_aces == false` never accumulate >2 cards.
+                assert!(
+                    !hand.is_split_ace || hand.num_cards == 2,
+                    "split Ace illegally received >2 cards: {:?}",
+                    hand
+                );
+                Action::Hit
+            }
+        }
+    }
+
+    #[test]
+    fn rsa_without_hit_split_aces_forbids_hitting_split_ace_pair() {
+        let rules = Rules::standard_6d().with_resplit_aces();
+        let report = simulate(
+            &SplitAcesThenHit,
+            &rules,
+            DealMode::FreshShoe,
+            200_000,
+            123,
+            2,
+        );
+        assert!(report.split_rate > 0.0);
+    }
+
+    #[test]
+    fn infinite_deck_and_enhc_simulation_respect_rules() {
+        // Infinite deck (`num_decks == 0`): verify natural BJ rate is 2*(1/13)*(4/13) = 8/169 ≈ 4.7337%
+        // (distinct from 1-deck's 32/663 ≈ 4.8265%).
+        let inf_rules = Rules::standard_6d().with_decks(0);
+        let inf_rep = simulate(&AlwaysStand, &inf_rules, DealMode::FreshShoe, 1_000_000, 77, 2);
+        let expected_inf_bj = 8.0 / 169.0;
+        assert!(
+            (inf_rep.blackjack_rate - expected_inf_bj).abs() < 0.001,
+            "infinite-deck BJ rate {} far from 8/169 ({})",
+            inf_rep.blackjack_rate,
+            expected_inf_bj
+        );
+
+        // ENHC (`dealer_peek == false`): AlwaysStand on initial hand must have identical EV
+        // to Peek AlwaysStand (since AlwaysStand never doubles or splits, natural pushes match!).
+        let peek_rules = Rules::standard_6d();
+        let enhc_rules = Rules::standard_6d().with_enhc();
+        let r_peek = simulate(&AlwaysStand, &peek_rules, DealMode::FreshShoe, 500_000, 88, 2);
+        let r_enhc = simulate(&AlwaysStand, &enhc_rules, DealMode::FreshShoe, 500_000, 88, 2);
+        assert!(
+            (r_peek.mean_ev - r_enhc.mean_ev).abs() < 1e-12,
+            "AlwaysStand ENHC ({}) must match Peek ({}) exactly on identical RNG stream",
+            r_enhc.mean_ev,
+            r_peek.mean_ev
+        );
+
+        // Thread-count invariance: 1 thread vs 4 threads must produce identical EVs.
+        let r_t1 = simulate(&AlwaysStand, &peek_rules, DealMode::FreshShoe, 20_000, 314, 1);
+        let r_t4 = simulate(&AlwaysStand, &peek_rules, DealMode::FreshShoe, 20_000, 314, 4);
+        assert!((r_t1.mean_ev - r_t4.mean_ev).abs() < 1e-15);
+    }
+
+    #[test]
+    fn solver_and_simulator_agree_across_1d_6d_infd_and_enhc() {
+        // Verify 1D pair lookup respects non-Split pair decisions (7,7 vs T = Stand, Hard 14 vs T = Hit).
+        let r1d = Rules::standard_6d().with_decks(1);
+        let s1d = bj_solver::solve_with_threads(&r1d, 4);
+        assert_eq!(
+            s1d.table.choose_action(&Hand::new_two(7, 7, false), 10, true, true, false),
+            Action::Stand
+        );
+        assert_eq!(
+            s1d.table.choose_action(&Hand::new_two(10, 4, false), 10, true, false, false),
+            Action::Hit
+        );
+
+        // Cross-check exact solver vs FreshShoe MC on 1D, 6D, InfD, and 6D ENHC (3M hands each).
+        for (label, rules, seed) in [
+            ("1D S17 DAS", r1d, 501),
+            ("6D S17 DAS", Rules::standard_6d(), 502),
+            ("InfD S17 DAS", Rules::standard_6d().with_decks(0), 503),
+            ("6D ENHC", Rules::standard_6d().with_enhc(), 504),
+        ] {
+            let sol = bj_solver::solve_with_threads(&rules, 4);
+            let rep = simulate(&sol.table, &rules, DealMode::FreshShoe, 3_000_000, seed, 4);
+            let z = (rep.mean_ev - sol.table.overall_ev) / rep.std_error;
+            assert!(
+                z.abs() < 3.5,
+                "{label}: solver EV {:+.5} vs MC {:+.5} ± {:.5} (z = {:+.2})",
+                sol.table.overall_ev,
+                rep.mean_ev,
+                rep.std_error * 1.96,
+                z
+            );
+        }
     }
 }

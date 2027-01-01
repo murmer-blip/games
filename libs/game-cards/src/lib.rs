@@ -37,7 +37,7 @@ impl Card {
         self.0 >> 2
     }
 
-    /// 1-based rank value in `1..=13` (`1 = 2 .. 13 = A`), reserving `0` for virtual kickers.
+    /// 1-based rank value in `1..=13` (`1 = 2 .. 13 = A`).
     #[inline]
     pub const fn rank1(self) -> u32 {
         ((self.0 >> 2) + 1) as u32
@@ -53,19 +53,6 @@ impl Card {
     #[inline]
     pub const fn bit(self) -> u64 {
         1u64 << self.0
-    }
-
-    /// Blackjack pip value in `1..=10` (`1 = Ace, 2..=9 = pip, 10 = T/J/Q/K`).
-    #[inline]
-    pub const fn blackjack_value(self) -> u8 {
-        let r = self.rank();
-        if r == 12 {
-            1
-        } else if r >= 8 {
-            10
-        } else {
-            r + 2
-        }
     }
 }
 
@@ -207,22 +194,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn card_encoding_and_blackjack_values() {
+    fn card_encoding_and_rank_helpers() {
         let two_c = Card::new(0, 0);
         assert_eq!(two_c.to_string(), "2c");
-        assert_eq!(two_c.blackjack_value(), 2);
+        assert_eq!(two_c.rank(), 0);
+        assert_eq!(two_c.rank1(), 1);
+        assert_eq!(two_c.suit(), 0);
 
         let ten_s = Card::new(8, 3);
         assert_eq!(ten_s.to_string(), "Ts");
-        assert_eq!(ten_s.blackjack_value(), 10);
+        assert_eq!(ten_s.rank(), 8);
+        assert_eq!(ten_s.rank1(), 9);
+        assert_eq!(ten_s.suit(), 3);
 
         let king_h = Card::new(11, 2);
         assert_eq!(king_h.to_string(), "Kh");
-        assert_eq!(king_h.blackjack_value(), 10);
+        assert_eq!(king_h.rank(), 11);
 
         let ace_d = Card::new(12, 1);
         assert_eq!(ace_d.to_string(), "Ad");
-        assert_eq!(ace_d.blackjack_value(), 1);
+        assert_eq!(ace_d.rank(), 12);
         assert_eq!(ace_d.rank1(), 13);
     }
 
@@ -233,16 +224,15 @@ mod tests {
         assert_eq!(shoe.total_cards(), 312);
         assert_eq!(shoe.remaining(), 312);
 
-        let mut counts = [0u32; 11];
+        let mut rank_counts = [0u32; 13];
         for _ in 0..312 {
             let c = shoe.deal(&mut rng);
-            counts[c.blackjack_value() as usize] += 1;
+            rank_counts[c.rank() as usize] += 1;
         }
         assert_eq!(shoe.remaining(), 0);
-        for &cnt in &counts[1..=9] {
+        for &cnt in &rank_counts {
             assert_eq!(cnt, 24);
         }
-        assert_eq!(counts[10], 96);
 
         // Lazy dealing over a full 1-deck shoe deals every card exactly once.
         let mut lazy = Shoe::new(1);

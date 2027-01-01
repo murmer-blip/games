@@ -16,6 +16,19 @@ pub const UPCARD_DISPLAY_ORDER: [u8; 10] = [2, 3, 4, 5, 6, 7, 8, 9, 10, 1];
 /// Standard pair row display order (`2,2` through `T,T`, then `A,A`).
 pub const PAIR_DISPLAY_ORDER: [u8; 10] = [2, 3, 4, 5, 6, 7, 8, 9, 10, 1];
 
+/// Maps a standard playing card to its Blackjack pip value (`1 = Ace`, `2..=9`, `10 = T/J/Q/K`).
+#[inline]
+pub const fn card_blackjack_value(card: Card) -> u8 {
+    let r = card.rank();
+    if r == 12 {
+        1
+    } else if r >= 8 {
+        10
+    } else {
+        r + 2
+    }
+}
+
 /// Maps a Blackjack card value (`1..=10`) to array index (`0..10`).
 #[inline]
 pub const fn val_to_idx(val: u8) -> usize {
@@ -119,6 +132,11 @@ impl Rules {
         self
     }
 
+    pub const fn with_enhc(mut self) -> Self {
+        self.dealer_peek = false;
+        self
+    }
+
     /// Concise single-line rules summary.
     pub fn short_label(&self) -> String {
         let decks = if self.num_decks == 0 {
@@ -138,6 +156,7 @@ impl Rules {
         };
         let rsa = if self.resplit_aces { "RSA" } else { "NRSA" };
         let ls = if self.late_surrender { "LS" } else { "NS" };
+        let peek = if self.dealer_peek { "" } else { " ENHC" };
         let bj = if (self.blackjack_payout - 1.5).abs() < 1e-9 {
             "3:2"
         } else if (self.blackjack_payout - 1.2).abs() < 1e-9 {
@@ -146,7 +165,7 @@ impl Rules {
             "CustomBJ"
         };
         format!(
-            "{decks} {s17} {bj} {das} Split{} {rsa} {ls}",
+            "{decks} {s17} {bj} {das} Split{} {rsa} {ls}{peek}",
             self.max_split_hands
         )
     }
@@ -365,6 +384,47 @@ impl CellDecision {
         }
     }
 
+    /// Returns the highest-EV legal action from this cell given current legality flags.
+    #[inline]
+    pub fn best_legal_action(
+        &self,
+        can_double: bool,
+        can_split: bool,
+        can_surrender: bool,
+    ) -> Action {
+        let mut best_act = if self.ev_stand >= self.ev_hit {
+            Action::Stand
+        } else {
+            Action::Hit
+        };
+        let mut best_ev = self.ev_stand.max(self.ev_hit);
+
+        if can_double {
+            if let Some(d) = self.ev_double {
+                if d > best_ev {
+                    best_act = Action::Double;
+                    best_ev = d;
+                }
+            }
+        }
+        if can_split {
+            if let Some(p) = self.ev_split {
+                if p > best_ev {
+                    best_act = Action::Split;
+                    best_ev = p;
+                }
+            }
+        }
+        if can_surrender {
+            if let Some(r) = self.ev_surrender {
+                if r > best_ev {
+                    best_act = Action::Surrender;
+                }
+            }
+        }
+        best_act
+    }
+
     /// Standard concise Blackjack chart code (`S`, `H`, `Dh`, `Ds`, `P`, `Rh`, `Rs`, `Rp`).
     pub fn code(&self) -> &'static str {
         match self.best {
@@ -416,15 +476,11 @@ impl StrategyTable {
             return Action::Stand;
         }
 
-        // Check pair table first if splitting is legal.
-        if can_split && hand.is_pair() {
+        // Consult the dedicated pair cell for all 2-card pairs (respecting non-Split
+        // pair decisions such as 1D 7,7 vs T = Stand as well as Split/Double/Surrender).
+        if hand.is_pair() {
             let cell = self.pair[val_to_idx(hand.first_card)][u];
-            if cell.best == Action::Split {
-                return Action::Split;
-            }
-            if can_surrender && cell.best == Action::Surrender {
-                return Action::Surrender;
-            }
+            return cell.best_legal_action(can_double, can_split, can_surrender);
         }
 
         // Otherwise consult soft or hard total table.
@@ -436,23 +492,7 @@ impl StrategyTable {
             self.hard[idx][u]
         };
 
-        match cell.best {
-            Action::Surrender if can_surrender => Action::Surrender,
-            Action::Surrender => {
-                // If surrender isn't legal (e.g., 3+ cards), fall back to best legal action.
-                if can_double && cell.ev_double.is_some_and(|d| d > cell.ev_for_action(cell.fallback))
-                {
-                    Action::Double
-                } else {
-                    cell.fallback
-                }
-            }
-            Action::Double if can_double => Action::Double,
-            Action::Double => cell.fallback,
-            Action::Stand => Action::Stand,
-            Action::Hit => Action::Hit,
-            Action::Split => cell.fallback,
-        }
+        cell.best_legal_action(can_double, false, can_surrender)
     }
 
     /// Formats Hard, Soft, and Pair charts as clean aligned Markdown tables.
@@ -583,6 +623,15 @@ mod tests {
         aa.add_card(9);
         assert_eq!(aa.total(), 12);
         assert!(!aa.is_soft());
+    }
+
+    #[test]
+    fn card_blackjack_value_mapping() {
+        assert_eq!(card_blackjack_value(Card::new(0, 0)), 2);
+        assert_eq!(card_blackjack_value(Card::new(7, 1)), 9);
+        assert_eq!(card_blackjack_value(Card::new(8, 2)), 10);
+        assert_eq!(card_blackjack_value(Card::new(11, 3)), 10);
+        assert_eq!(card_blackjack_value(Card::new(12, 0)), 1);
     }
 
     #[test]

@@ -1,10 +1,10 @@
 # Games
 
-Optimal and human-memorizable strategies for strategic games, derived via exact dynamic programming, game-theoretic analysis, and large-scale simulation.
+Optimal and human-memorizable strategies for turn-based strategic games, derived via exact dynamic programming, game-theoretic analysis, and large-scale simulation.
 
 ## Scope
 
-This repository covers **finite games with discrete actions where optimal strategy is tractable to compute and non-trivial** — including single-player stochastic decision games (such as Blackjack), simultaneous-move games (such as Chinese Poker), and turn-based imperfect-information games (such as Liar's Dice).
+This approach works best for **finite, turn-based games with discrete actions** — including **imperfect-information stochastic games** (hidden hands, private rolls, bluffing, bidding, or sequential challenges), **single-player stochastic decision games** (such as Blackjack), and **small-to-medium perfect-information games** where optimal/equilibrium play, mixed strategies, and exploitability can be computed or closely approximated.
 
 ## Repository Structure
 

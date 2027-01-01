@@ -97,6 +97,7 @@ name = "bj-sim"
 version = "0.1.0"
 dependencies = [
  "bj-core",
+ "bj-solver",
  "game-cards",
  "game-eval",
  "game-rng",
@@ -109,6 +110,7 @@ name = "bj-solver"
 version = "0.1.0"
 dependencies = [
  "bj-core",
+ "game-eval",
  "rayon",
  "serde",
 ]

@@ -302,16 +302,19 @@ pub fn find_cell_mistakes<P: BjPolicy + ?Sized>(
     let mut mistakes = Vec::new();
     let can_surr = optimal.rules.late_surrender;
 
-    // Hard totals 5..=20 (representative non-pair 2-card hands).
+    // Hard totals 5..=20 (representative 2-card hands with `can_split = false`).
     for total in 5u8..=20 {
-        // Construct a valid non-pair 2-card hard hand summing to `total`.
         let (c1, c2) = if total <= 11 {
             (2, total - 2)
         } else {
             (10, total - 10)
         };
-        // Avoid pair if c1 == c2.
-        let (c1, c2) = if c1 == c2 { (c1 + 1, c2 - 1) } else { (c1, c2) };
+        // Avoid pair when a valid non-pair 2-card hard hand exists (all totals except 20).
+        let (c1, c2) = if c1 == c2 && total < 20 {
+            (c1 + 1, c2 - 1)
+        } else {
+            (c1, c2)
+        };
         let h = Hand::new_two(c1, c2, false);
         for u in 1u8..=10 {
             let cell = optimal.hard[(total - 4) as usize][val_to_idx(u)];

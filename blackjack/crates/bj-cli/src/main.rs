@@ -12,9 +12,9 @@ use bj_human::{
     PolicyBenchmark,
 };
 use bj_sim::{simulate, DealMode, SimReport};
-use bj_solver::{diff_strategies, solve, SolveResult, VariantComparison};
+use bj_solver::{diff_strategies, solve_with_threads, SolveResult, VariantComparison};
 use clap::{Args, Parser, Subcommand};
-use game_eval::write_json_atomic;
+use game_eval::{write_json_atomic, Z_95};
 use serde::Serialize;
 
 #[derive(Parser, Debug)]
@@ -47,6 +47,9 @@ struct RuleArgs {
     /// Allow resplitting Aces up to max-split-hands.
     #[arg(long, default_value_t = false)]
     resplit_aces: bool,
+    /// European No Hole Card (ENHC): dealer does not peek for natural Blackjack.
+    #[arg(long, default_value_t = false)]
+    enhc: bool,
     /// Maximum total hands from splitting (default: 4).
     #[arg(long, default_value_t = 4)]
     max_split_hands: u8,
@@ -71,6 +74,9 @@ impl RuleArgs {
         if self.resplit_aces {
             r = r.with_resplit_aces();
         }
+        if self.enhc {
+            r = r.with_enhc();
+        }
         r
     }
 }
@@ -81,6 +87,9 @@ enum Commands {
     Solve {
         #[command(flatten)]
         rules: RuleArgs,
+        /// Worker thread count.
+        #[arg(long, default_value_t = 4)]
+        threads: usize,
         /// Optional path to save JSON result.
         #[arg(long)]
         out: Option<PathBuf>,
@@ -102,8 +111,11 @@ enum Commands {
         #[arg(long)]
         out: Option<PathBuf>,
     },
-    /// Compare optional rule variants (H17, LS, 1D, 2D, 8D, No-DAS, 6:5, RSA) against standard 6D S17 DAS.
+    /// Compare optional rule variants (H17, LS, 1D, 2D, 8D, No-DAS, RSA, ENHC, 6:5) against standard 6D S17 DAS.
     Variants {
+        /// Worker thread count.
+        #[arg(long, default_value_t = 4)]
+        threads: usize,
         /// Optional path to save JSON comparisons.
         #[arg(long)]
         out: Option<PathBuf>,
@@ -152,8 +164,8 @@ struct VerifySummary {
     cut_card_z_score: f64,
 }
 
-fn run_solve(rules: &Rules, out: Option<&PathBuf>) -> Result<SolveResult> {
-    let res = solve(rules);
+fn run_solve(rules: &Rules, threads: usize, out: Option<&PathBuf>) -> Result<SolveResult> {
+    let res = solve_with_threads(rules, threads);
     println!("{}", res.table.format_markdown_charts());
     println!(
         "Total-Dependent (TD) EV:       {:+.4}% (House Edge: {:.4}%)",
@@ -216,8 +228,8 @@ fn run_verify(
     seed: u64,
     out: Option<&PathBuf>,
 ) -> Result<VerifySummary> {
-    let res = solve(rules);
-    let inf = solve(&rules.with_decks(0));
+    let res = solve_with_threads(rules, threads);
+    let inf = solve_with_threads(&rules.with_decks(0), threads);
     let fresh = simulate(&res.table, rules, DealMode::FreshShoe, hands, seed, threads);
     let cut_rem = ((rules.num_decks.max(1) as usize * 52) as f64 * 0.25).round() as usize;
     let cut = simulate(
@@ -244,7 +256,7 @@ fn run_verify(
         "Fresh-shoe MC ({} hands): {:+.4}% ± {:.4}% (95% CI [{:+.4}%, {:+.4}%], z = {:+.2})",
         fresh.hands,
         fresh.mean_ev * 100.0,
-        fresh.std_error * 1.96 * 100.0,
+        fresh.std_error * Z_95 * 100.0,
         fresh.ci95_low * 100.0,
         fresh.ci95_high * 100.0,
         fresh_z
@@ -253,7 +265,7 @@ fn run_verify(
         "Cut-card 75%  ({} hands): {:+.4}% ± {:.4}% (95% CI [{:+.4}%, {:+.4}%], z = {:+.2})",
         cut.hands,
         cut.mean_ev * 100.0,
-        cut.std_error * 1.96 * 100.0,
+        cut.std_error * Z_95 * 100.0,
         cut.ci95_low * 100.0,
         cut.ci95_high * 100.0,
         cut_z
@@ -286,9 +298,9 @@ fn run_verify(
     Ok(summary)
 }
 
-fn run_variants(out: Option<&PathBuf>) -> Result<Vec<VariantComparison>> {
+fn run_variants(threads: usize, out: Option<&PathBuf>) -> Result<Vec<VariantComparison>> {
     let base_rules = Rules::standard_6d();
-    let base = solve(&base_rules);
+    let base = solve_with_threads(&base_rules, threads);
 
     let cases: Vec<(&str, Rules)> = vec![
         ("H17 (Dealer Hits Soft 17)", base_rules.with_h17()),
@@ -300,6 +312,7 @@ fn run_variants(out: Option<&PathBuf>) -> Result<Vec<VariantComparison>> {
         ("Infinite-Deck (InfD S17 DAS)", base_rules.with_decks(0)),
         ("No Double After Split (NDAS)", base_rules.with_no_das()),
         ("Resplit Aces (RSA)", base_rules.with_resplit_aces()),
+        ("No-Peek / ENHC", base_rules.with_enhc()),
         ("6:5 Blackjack Payout", base_rules.with_6to5()),
     ];
 
@@ -308,7 +321,7 @@ fn run_variants(out: Option<&PathBuf>) -> Result<Vec<VariantComparison>> {
 
     let mut results = Vec::new();
     for (name, rules) in cases {
-        let v = solve(&rules);
+        let v = solve_with_threads(&rules, threads);
         let cmp = diff_strategies(name, &base.table, &v.table);
         println!(
             "- {:<30} | EV: {:+.4}% | Delta: {:+.4}% | Changed cells: {}",
@@ -342,7 +355,7 @@ fn run_human(
     out: Option<&PathBuf>,
 ) -> Result<Vec<PolicyBenchmark>> {
     let rules = Rules::standard_6d();
-    let optimal = solve(&rules);
+    let optimal = solve_with_threads(&rules, threads);
 
     println!(
         "=== Human-Memorizable Policy Benchmarks ({}, {} paired CRN hands) ===",
@@ -375,7 +388,7 @@ fn run_human(
             b.cell_mismatches,
             b.total_ev_sim * 100.0,
             b.crn_vs_optimal.mean_diff * 100.0,
-            b.crn_vs_optimal.std_error * 1.96 * 100.0
+            b.crn_vs_optimal.std_error * Z_95 * 100.0
         );
         if !b.top_mistakes.is_empty() {
             let top: Vec<String> = b
@@ -407,9 +420,13 @@ fn run_human(
 fn main() -> Result<()> {
     let cli = Cli::parse();
     match cli.command {
-        Commands::Solve { rules, out } => {
+        Commands::Solve {
+            rules,
+            threads,
+            out,
+        } => {
             let r = rules.to_rules();
-            run_solve(&r, out.as_ref())?;
+            run_solve(&r, threads, out.as_ref())?;
         }
         Commands::Verify {
             rules,
@@ -421,8 +438,8 @@ fn main() -> Result<()> {
             let r = rules.to_rules();
             run_verify(&r, hands, threads, seed, out.as_ref())?;
         }
-        Commands::Variants { out } => {
-            run_variants(out.as_ref())?;
+        Commands::Variants { threads, out } => {
+            run_variants(threads, out.as_ref())?;
         }
         Commands::Human {
             hands,
@@ -439,7 +456,7 @@ fn main() -> Result<()> {
             threads,
         } => {
             let r = Rules::standard_6d();
-            run_solve(&r, Some(&out_dir.join("solve_6d_s17.json")))?;
+            run_solve(&r, threads, Some(&out_dir.join("solve_6d_s17.json")))?;
             println!();
             run_verify(
                 &r,
@@ -449,7 +466,7 @@ fn main() -> Result<()> {
                 Some(&out_dir.join("verify_6d_s17.json")),
             )?;
             println!();
-            run_variants(Some(&out_dir.join("variants.json")))?;
+            run_variants(threads, Some(&out_dir.join("variants.json")))?;
             println!();
             run_human(
                 human_hands,

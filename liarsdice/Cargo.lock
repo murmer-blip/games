@@ -225,6 +225,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "game-cfr",
+ "game-eval",
  "game-store",
  "ld-abs",
  "ld-core",

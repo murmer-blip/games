@@ -10,3 +10,6 @@ game-eval.workspace = true
 game-rng.workspace = true
 rayon.workspace = true
 serde.workspace = true
+
+[dev-dependencies]
+bj-solver.workspace = true
