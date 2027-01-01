@@ -328,7 +328,7 @@ fn solve_optimal_one_die_layered(
 
             let mut delta = f64::INFINITY;
             let mut inner = 0usize;
-            while delta > tol && inner < 500 {
+            while delta > tol && inner < 2_000 {
                 inner += 1;
                 delta = 0.0;
 
@@ -733,44 +733,193 @@ fn solve_pair_one_die_layered(
     v_b: &mut [f64],
     hold_a: Option<&[f64]>,
     hold_b: &[f64],
-    tol: f64,
+    _tol: f64,
 ) {
     let t = rules.target;
+    let tu = t as usize;
     let max_sum = 2 * (t - 1);
+
+    // Reusable per-turn-total affine coefficient buffers:
+    //   v_a(i, j, k) = c_a[k] + d_a[k] * v_b(j, i, 0)
+    //   v_b(j, i, k) = c_b[k] + d_b[k] * v_a(i, j, 0)
+    let mut c_a = vec![0.0f64; tu];
+    let mut d_a = vec![0.0f64; tu];
+    let mut c_b = vec![0.0f64; tu];
+    let mut d_b = vec![0.0f64; tu];
+    let mut br_hold = vec![false; tu];
 
     for s in (0..=max_sum).rev() {
         let i_min = s.saturating_sub(t - 1);
         let i_max = s.min(t - 1);
         for i in i_min..=i_max {
             let j = s - i;
-            // For fixed (i, j), v_a(i, j, *) couples ONLY with v_b(j, i, *).
-            let mut delta = f64::INFINITY;
-            let mut inner = 0usize;
-            while delta > tol && inner < 500 {
-                inner += 1;
-                delta = 0.0;
+            let k_len_a = (t - i) as usize;
+            let k_len_b = (t - j) as usize;
 
-                for k in (0..(t - i)).rev() {
-                    let idx = indexer.encode(i, j, k);
-                    let old = v_a[idx];
-                    let new_v = backup_a_turn(rules, indexer, v_a, v_b, hold_a, i, j, k);
-                    let d = (new_v - old).abs();
-                    if d > delta {
-                        delta = d;
+            // 1. B always plays a fixed policy `hold_b`, so compute B's exact affine
+            //    representation `v_b(j, i, k) = c_b[k] + d_b[k] * x` in a single backwards pass.
+            for k in (0..k_len_b).rev() {
+                let ku = k as u16;
+                let mut c_roll = 0.0f64;
+                let mut d_roll = 1.0f64; // roll 1 -> v_a(i, j, 0) = x
+                for r in 2..=6u16 {
+                    let nk = ku + r;
+                    if j + nk < t {
+                        let nku = nk as usize;
+                        c_roll += c_b[nku];
+                        d_roll += d_b[nku];
                     }
-                    v_a[idx] = new_v;
+                    // If j + nk >= t, B wins immediately => A's win prob is 0.0.
                 }
+                c_roll /= 6.0;
+                d_roll /= 6.0;
 
-                for k in (0..(t - j)).rev() {
-                    let idx = indexer.encode(j, i, k);
-                    let old = v_b[idx];
-                    let new_v = backup_b_turn(rules, indexer, v_a, v_b, hold_b, j, i, k);
-                    let d = (new_v - old).abs();
-                    if d > delta {
-                        delta = d;
-                    }
-                    v_b[idx] = new_v;
+                if k == 0 {
+                    c_b[0] = c_roll;
+                    d_b[0] = d_roll;
+                } else {
+                    let q_hold = if j + ku >= t {
+                        0.0
+                    } else {
+                        v_a[indexer.encode(i, j + ku, 0)]
+                    };
+                    let p = hold_b[indexer.encode(j, i, ku)];
+                    c_b[k] = p * q_hold + (1.0 - p) * c_roll;
+                    d_b[k] = (1.0 - p) * d_roll;
                 }
+            }
+
+            let cb0 = c_b[0];
+            let db0 = d_b[0];
+
+            // 2. Solve A's turn at `(i, j, *)` coupled with `y = cb0 + db0 * x`.
+            let (x, y) = match hold_a {
+                Some(ha) => {
+                    // Fixed policy pair: single backwards pass + exact 2x2 linear solve.
+                    for k in (0..k_len_a).rev() {
+                        let ku = k as u16;
+                        let mut c_roll = 0.0f64;
+                        let mut d_roll = 1.0f64; // roll 1 -> v_b(j, i, 0) = y
+                        for r in 2..=6u16 {
+                            let nk = ku + r;
+                            if i + nk >= t {
+                                c_roll += 1.0;
+                            } else {
+                                let nku = nk as usize;
+                                c_roll += c_a[nku];
+                                d_roll += d_a[nku];
+                            }
+                        }
+                        c_roll /= 6.0;
+                        d_roll /= 6.0;
+
+                        if k == 0 {
+                            c_a[0] = c_roll;
+                            d_a[0] = d_roll;
+                        } else {
+                            let q_hold = if i + ku >= t {
+                                1.0
+                            } else {
+                                v_b[indexer.encode(j, i + ku, 0)]
+                            };
+                            let p = ha[indexer.encode(i, j, ku)];
+                            c_a[k] = p * q_hold + (1.0 - p) * c_roll;
+                            d_a[k] = (1.0 - p) * d_roll;
+                        }
+                    }
+                    let denom = 1.0 - d_a[0] * db0;
+                    let x = (c_a[0] + d_a[0] * cb0) / denom;
+                    let y = cb0 + db0 * x;
+                    (x, y)
+                }
+                None => {
+                    // Exact Best Response for A via Howard Policy Iteration on the 1D fixed point:
+                    // each policy step solves the exact 2x2 linear system, converging in ~2-4 steps
+                    // to machine precision even when B plays extreme high-cycle policies (e.g. RollToWin).
+                    for slot in &mut br_hold[..k_len_a] {
+                        *slot = false;
+                    }
+                    let mut x;
+                    let mut y;
+                    let mut iter = 0usize;
+                    loop {
+                        iter += 1;
+                        // Policy evaluation: exact affine pass for current `br_hold`.
+                        for k in (0..k_len_a).rev() {
+                            let ku = k as u16;
+                            if k > 0 && br_hold[k] {
+                                c_a[k] = if i + ku >= t {
+                                    1.0
+                                } else {
+                                    v_b[indexer.encode(j, i + ku, 0)]
+                                };
+                                d_a[k] = 0.0;
+                            } else {
+                                let mut c_roll = 0.0f64;
+                                let mut d_roll = 1.0f64;
+                                for r in 2..=6u16 {
+                                    let nk = ku + r;
+                                    if i + nk >= t {
+                                        c_roll += 1.0;
+                                    } else {
+                                        let nku = nk as usize;
+                                        c_roll += c_a[nku];
+                                        d_roll += d_a[nku];
+                                    }
+                                }
+                                c_a[k] = c_roll / 6.0;
+                                d_a[k] = d_roll / 6.0;
+                            }
+                        }
+                        let denom = 1.0 - d_a[0] * db0;
+                        x = (c_a[0] + d_a[0] * cb0) / denom;
+                        y = cb0 + db0 * x;
+
+                        // Policy improvement: check if greedy Bellman action changes at any k > 0.
+                        let mut changed = false;
+                        for k in (1..k_len_a).rev() {
+                            let ku = k as u16;
+                            let mut q_roll = y;
+                            for r in 2..=6u16 {
+                                let nk = ku + r;
+                                if i + nk >= t {
+                                    q_roll += 1.0;
+                                } else {
+                                    let nku = nk as usize;
+                                    q_roll += c_a[nku] + d_a[nku] * y;
+                                }
+                            }
+                            q_roll /= 6.0;
+                            let q_hold = if i + ku >= t {
+                                1.0
+                            } else {
+                                v_b[indexer.encode(j, i + ku, 0)]
+                            };
+                            let old_h = br_hold[k];
+                            let new_h = if old_h {
+                                q_hold + 1e-15 >= q_roll
+                            } else {
+                                q_hold > q_roll + 1e-15
+                            };
+                            if new_h != old_h {
+                                br_hold[k] = new_h;
+                                changed = true;
+                            }
+                        }
+                        if !changed || iter >= 64 {
+                            break;
+                        }
+                    }
+                    (x, y)
+                }
+            };
+
+            // 3. Materialize exact state values for `(i, j, *)` and `(j, i, *)`.
+            for k in 0..k_len_a {
+                v_a[indexer.encode(i, j, k as u16)] = c_a[k] + d_a[k] * y;
+            }
+            for k in 0..k_len_b {
+                v_b[indexer.encode(j, i, k as u16)] = c_b[k] + d_b[k] * x;
             }
         }
     }
@@ -935,13 +1084,12 @@ pub fn verify_against_linear_system(rules: PigRules, tol: f64) -> Result<LinearS
     }
 
     let exact_v = solve_linear_system(a, b)?;
-    let mut max_diff = 0.0f64;
-    for idx in 0..n {
-        let d = (sol.values[idx] - exact_v[idx]).abs();
-        if d > max_diff {
-            max_diff = d;
-        }
-    }
+    let max_diff = sol
+        .values
+        .iter()
+        .zip(exact_v.iter())
+        .map(|(&v_dp, &v_ex)| (v_dp - v_ex).abs())
+        .fold(0.0f64, f64::max);
     let root = sol.indexer.encode(0, 0, 0);
     Ok(LinearSystemCheck {
         rules,
@@ -987,10 +1135,10 @@ mod tests {
         let rules = PigRules::standard();
         let sol = solve_optimal(rules, 1e-13);
         assert!(sol.bellman_residual < 1e-12);
-        // Classic Neller & Presser (2004) exact first-player win probability is ~0.530588.
+        // Exact standard 2-player Pig (T=100) first-player win probability is 0.530592725273746...
         let p0 = sol.p0_win_prob();
         assert!(
-            (p0 - 0.530_588).abs() < 1e-4,
+            (p0 - 0.530_592_725_274).abs() < 1e-10,
             "unexpected standard Pig P0 win prob: {p0}"
         );
 
@@ -1018,5 +1166,30 @@ mod tests {
         assert!(vs_opt.a_win_avg < 0.5);
         assert!(vs_br.policy_win_avg_vs_br <= vs_opt.a_win_avg + 1e-11);
         assert!(vs_br.exploitability > 0.005);
+    }
+
+    #[test]
+    fn roll_to_win_vs_roll_to_win_converges_to_machine_precision() {
+        for target in [100u16, 150] {
+            let rules = PigRules::one_die(target);
+            let rtw = HoldAtPolicy::new(target);
+            let ev = evaluate_policy_pair(rules, &rtw, &rtw, 1e-12);
+            assert!(
+                ev.max_residual < 1e-12,
+                "RollToWin vs RollToWin (T={target}) residual too large: {}",
+                ev.max_residual
+            );
+            assert!(
+                (ev.a_win_avg - 0.5).abs() < 1e-12,
+                "Symmetric RollToWin avg win rate must be 0.5, got {}",
+                ev.a_win_avg
+            );
+            let br = compute_exact_best_response(rules, &rtw, 1e-12);
+            assert!(
+                br.max_residual < 1e-12,
+                "BR vs RollToWin (T={target}) residual too large: {}",
+                br.max_residual
+            );
+        }
     }
 }

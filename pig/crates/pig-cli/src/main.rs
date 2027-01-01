@@ -45,6 +45,16 @@ struct Cli {
     command: Commands,
 }
 
+fn parse_target(s: &str) -> Result<u16, String> {
+    let val: u16 = s
+        .parse()
+        .map_err(|_| format!("invalid target score '{s}'"))?;
+    if val < 2 {
+        return Err(format!("target score must be >= 2 (got {val})"));
+    }
+    Ok(val)
+}
+
 #[derive(Subcommand)]
 enum Commands {
     /// Cross-check DP solver against independent exact Gaussian elimination on small instances
@@ -57,7 +67,7 @@ enum Commands {
     },
     /// Solve Pig exactly for the specified ruleset and print the hold-threshold grid.
     Solve {
-        #[arg(long, default_value_t = 100)]
+        #[arg(long, default_value_t = 100, value_parser = parse_target)]
         target: u16,
         #[arg(long, value_enum, default_value_t = VariantArg::OneDie)]
         variant: VariantArg,
@@ -68,7 +78,7 @@ enum Commands {
     },
     /// Run Monte Carlo self-play verification, paired CRN checks, and classic baseline cross-play.
     Eval {
-        #[arg(long, default_value_t = 100)]
+        #[arg(long, default_value_t = 100, value_parser = parse_target)]
         target: u16,
         #[arg(long, value_enum, default_value_t = VariantArg::OneDie)]
         variant: VariantArg,
@@ -83,7 +93,7 @@ enum Commands {
     },
     /// Distill tiered human-memorizable strategies (H1/H2/H3) with exact loss & exploitability.
     Human {
-        #[arg(long, default_value_t = 100)]
+        #[arg(long, default_value_t = 100, value_parser = parse_target)]
         target: u16,
         #[arg(long, value_enum, default_value_t = VariantArg::OneDie)]
         variant: VariantArg,
@@ -530,12 +540,13 @@ fn run_variants(mc_games_per_seat: u64, threads: usize, out: Option<PathBuf>) ->
     let td_sol = solve_optimal(td_rules, 1e-12);
     let td_sum = td_sol.threshold_summary();
     let td_sp = simulate_head_to_head(td_rules, &td_sol, &td_sol, mc_games_per_seat, threads, 999);
-    // Focused parallel evaluation of fixed-hold H1 (12..=24) and Two-Dice pace-race H2.
+    // Focused parallel evaluation of fixed-hold H1 (12..=30) and widened Two-Dice pace-race H2
+    // with neighborhood polish so the optimum is strictly interior.
     let td_pool = game_cfr::build_capped_pool(game_cfr::clamp_solver_threads(threads))
         .expect("build capped pool");
     let td_best_h1 = td_pool.install(|| {
         use rayon::prelude::*;
-        (12..=24u16)
+        (12..=30u16)
             .into_par_iter()
             .map(|h| {
                 let w = pig_solver::evaluate_policy_vs_optimal_fast(
@@ -548,21 +559,23 @@ fn run_variants(mc_games_per_seat: u64, threads: usize, out: Option<PathBuf>) ->
             })
             .reduce_with(|a, b| if b.1 > a.1 { b } else { a })
             .map(|(h, _)| pig_human::Tier1Rule { hold_at: h })
-            .unwrap_or(pig_human::Tier1Rule { hold_at: 18 })
+            .unwrap_or(pig_human::Tier1Rule { hold_at: 23 })
     });
-    let td_h2_cands: Vec<Tier2PaceRaceRule> = [15, 17, 19, 21]
+    let td_h2_cands: Vec<Tier2PaceRaceRule> = [15, 17, 19, 21, 23]
         .into_iter()
         .flat_map(|base| {
-            [6, 8, 10].into_iter().flat_map(move |pace_div| {
-                [72, 76, 80].into_iter().map(move |race_at| Tier2PaceRaceRule {
-                    base,
-                    pace_div,
-                    race_at,
-                })
+            [6, 8, 10, 12, 16].into_iter().flat_map(move |pace_div| {
+                [60, 64, 68, 72, 76, 80]
+                    .into_iter()
+                    .map(move |race_at| Tier2PaceRaceRule {
+                        base,
+                        pace_div,
+                        race_at,
+                    })
             })
         })
         .collect();
-    let td_best_h2 = td_pool.install(|| {
+    let (mut td_best_h2, td_best_h2_win) = td_pool.install(|| {
         use rayon::prelude::*;
         td_h2_cands
             .into_par_iter()
@@ -571,13 +584,50 @@ fn run_variants(mc_games_per_seat: u64, threads: usize, out: Option<PathBuf>) ->
                 (cand, w)
             })
             .reduce_with(|a, b| if b.1 > a.1 { b } else { a })
-            .map(|(c, _)| c)
-            .unwrap_or(Tier2PaceRaceRule {
-                base: 18,
-                pace_div: 8,
-                race_at: 76,
-            })
+            .unwrap_or((
+                Tier2PaceRaceRule {
+                    base: 19,
+                    pace_div: 10,
+                    race_at: 72,
+                },
+                0.0,
+            ))
     });
+    let td_h2_polish: Vec<Tier2PaceRaceRule> = (-1..=1)
+        .flat_map(|db| {
+            let base = (td_best_h2.base + db).clamp(10, 35);
+            [
+                (td_best_h2.pace_div - 1).max(4),
+                td_best_h2.pace_div,
+                td_best_h2.pace_div + 1,
+            ]
+            .into_iter()
+            .flat_map(move |pace_div| {
+                (-2i32..=2).map(move |dr| {
+                    let race_at = (td_best_h2.race_at as i32 + dr).clamp(40, 95) as u16;
+                    Tier2PaceRaceRule {
+                        base,
+                        pace_div,
+                        race_at,
+                    }
+                })
+            })
+        })
+        .collect();
+    if let Some((cand, w)) = td_pool.install(|| {
+        use rayon::prelude::*;
+        td_h2_polish
+            .into_par_iter()
+            .map(|cand| {
+                let w = pig_solver::evaluate_policy_vs_optimal_fast(td_rules, &cand, &td_sol, 1e-7);
+                (cand, w)
+            })
+            .reduce_with(|a, b| if b.1 > a.1 { b } else { a })
+    }) {
+        if w > td_best_h2_win {
+            td_best_h2 = cand;
+        }
+    }
     let td_reports = vec![
         pig_human::evaluate_human_policy(
             "HoldAt20",
@@ -654,4 +704,17 @@ fn run_variants(mc_games_per_seat: u64, threads: usize, out: Option<PathBuf>) ->
         write_json_atomic(&path, &report)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_target_rejects_below_two() {
+        assert!(parse_target("0").is_err());
+        assert!(parse_target("1").is_err());
+        assert_eq!(parse_target("2"), Ok(2));
+        assert_eq!(parse_target("100"), Ok(100));
+    }
 }

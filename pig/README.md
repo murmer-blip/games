@@ -23,7 +23,7 @@ The goal is to **maximize your probability of winning the game** (zero-sum win/l
 
 ## Optimal Strategy
 
-Derived via **exact Dynamic Programming** (reverse score-sum `i + j` layered Gauss-Seidel value iteration over all **`505,000` non-terminal states** `(my_score, opp_score, turn_total)`), solving standard 2-player Pig (`target = 100`) to a global `L∞` Bellman residual of **`1.67 × 10⁻¹⁴`** in **`0.29 s`** (`exact exploitability = 7.52 × 10⁻¹³`). Verified independently against exact dense Gaussian elimination on scaled-down instances and **`400,000` Monte Carlo self-play games** + **`100,000` paired CRN matches**.
+Derived via **exact Dynamic Programming** (reverse score-sum `i + j` layered Gauss-Seidel value iteration over all **`505,000` non-terminal states** `(my_score, opp_score, turn_total)`), solving standard 2-player Pig (`target = 100`) to a global `L∞` Bellman residual of **`1.67 × 10⁻¹⁴`** in **`0.08 s`** (`exact exploitability = 7.22 × 10⁻¹⁶`). Verified independently against exact dense Gaussian elimination on scaled-down instances and **`400,000` Monte Carlo self-play games** + **`100,000` paired CRN matches**.
 
 ### Quick-Reference Human-Memorizable Strategy (3-Second Table Rule)
 
@@ -70,7 +70,7 @@ Separating your own sprint (`69`) from opponent danger (`73`) and tightening sli
 | `RollToWin` *(all-in)* | Never hold until `100` | `12.09% / 11.19% / 11.64%` | `38.359 pp` | `11.525%` | `38.475 pp` | — |
 | `AlwaysHold1` *(ultra-safe)* | Hold after 1 non-`1` roll | `1.09% / 0.78% / 0.93%` | `49.065 pp` | `0.062%` | `49.938 pp` | — |
 
-*(Paired CRN Monte Carlo check over `100,000` paired matches confirms `H2` beats `HoldAt20` against Optimal by **`+3.406 ± 0.255 pp`**, matching the exact DP difference of `+3.531 pp` within sampling error.)*
+*(Paired CRN Monte Carlo check over `100,000` paired matches confirms `H2` beats `HoldAt20` against Optimal by **`+3.510 ± 0.256 pp`**, matching the exact DP difference of `+3.531 pp` within sampling error.)*
 
 ---
 
@@ -78,8 +78,8 @@ Separating your own sprint (`69`) from opponent danger (`73`) and tightening sli
 
 - **Exact Game Value:** Player 0 (first mover) wins **`53.0593%`** (`0.53059273`), Player 1 wins **`46.9407%`** (`0.46940727`) — a **`+3.059 pp`** first-mover advantage.
 - **Game Dynamics (`400,000` Optimal Self-Play Games):**
-  - Average game length: **`19.26` turns** (`77.89` total die rolls).
-  - Average pig-outs per game: **`12.99`** (**`67.44%`** of turns end by rolling a `1`!).
+  - Average game length: **`19.24` turns** (`77.83` total die rolls).
+  - Average pig-outs per game: **`12.96`** (**`67.39%`** of turns end by rolling a `1`!).
 - **Exact Optimal Hold-Threshold Grid `H*(my_score, opp_score)`** *(smallest `turn_total` where `Hold` is optimal; `WIN` = roll until `100`)*:
 
 | My \ Opp | `0` | `10` | `20` | `30` | `40` | `50` | `60` | `70` | `80` | `90` |
@@ -118,10 +118,10 @@ Separating your own sprint (`69`) from opponent danger (`73`) and tightening sli
   - 2-Dice `T = 10` (`550` states): `max_abs_diff = 2.50 × 10⁻¹⁴`, `bellman_residual = 2.40 × 10⁻¹⁴`.
 - **Standard `T = 100` Exact Certification:**
   - Global `L∞` Bellman residual across all `505,000` states: **`1.67 × 10⁻¹⁴`**.
-  - Exact Best-Response exploitability of optimal policy: **`7.52 × 10⁻¹³`** (`0.000 pp`).
+  - Exact Best-Response exploitability of optimal policy: **`7.22 × 10⁻¹⁶`** (`0.000 pp`).
 - **Monte Carlo Self-Play Cross-Check (`400,000` games = `200,000` per seat):**
-  - Empirical P0 win rate: **`52.845%`** (`95% Wilson CI: [52.626%, 53.063%]`, containing exact `53.059%`).
-  - Empirical P1 win rate: **`47.028%`** (`95% Wilson CI: [46.809%, 47.246%]`, containing exact `46.941%`).
+  - Empirical P0 win rate: **`53.101%`** (`95% Wilson CI: [52.882%, 53.320%]`, containing exact `53.059%`).
+  - Empirical P1 win rate: **`47.008%`** (`95% Wilson CI: [46.789%, 47.227%]`, containing exact `46.941%`).
 
 ---
 
@@ -134,7 +134,7 @@ The CLI supports two optional non-default rule variants via `--target <N>` and `
 | Target `T` | Exact `P0` Win | Opening `H*(0, 0)` | Best Fixed `H1` *(loss vs. Opt)* | Tuned/Scaled `H2` `(base / div / race)` | `H2` Loss vs. Opt | `H2` Exploitability |
 |---:|---:|---:|---|---|---:|---:|
 | **`25`** | `58.811%` | `25` *(WIN)* | `Hold at 25` (`0.000 pp`, `100%` exact!) | *(Entire game is `RollToWin`)* | — | — |
-| **`50`** | `54.615%` | `21` | `Hold at 25` (`0.674 pp`) | `25 / 11 / race 30` | `1.217 pp` | `1.548 pp` |
+| **`50`** | `54.615%` | `21` | `Hold at 25` (`0.674 pp`) | `22 / 9 / race 22` | `0.072 pp` | `0.072 pp` |
 | **`100`** *(default)* | `53.059%` | `21` | `Hold at 25` (`2.107 pp`) | `21 / 8 / race 71` | `0.461 pp` | `1.356 pp` |
 | **`150`** | `52.487%` | `21` | `Hold at 24` (`2.461 pp`) | `21 / 12 / race 121` | `0.727 pp` | `1.366 pp` |
 | **`200`** | `52.153%` | `21` | `Hold at 24` (`2.688 pp`) | `21 / 16 / race 171` | `0.762 pp` | `1.297 pp` |
@@ -150,10 +150,10 @@ Roll **two** 6-sided dice per roll:
 - **Single `1`** (`10/36`): turn ends and turn total is lost (banked score unchanged).
 - **No `1`s** (`25/36`): add `d1 + d2` (`4–12`) to your turn total.
 
-**How Two-Dice Pig Changes Strategy** *(exact global Gauss-Seidel solve: `residual = 2.75 × 10⁻¹⁴`, `1.57 s`, `200,000` MC games)*:
-- **Smaller first-mover edge & longer games:** `P0` win probability drops from `53.059%` to **`51.956%`** (`+1.956 pp`), games average **`23.68` turns**, and **`1.43` snake-eyes resets** occur per game.
+**How Two-Dice Pig Changes Strategy** *(exact global Gauss-Seidel solve: `residual = 2.75 × 10⁻¹⁴`, `0.51 s`, `200,000` MC games)*:
+- **Smaller first-mover edge & longer games:** `P0` win probability drops from `53.059%` to **`51.956%`** (`+1.956 pp`), games average **`23.70` turns**, and **`1.43` snake-eyes resets** occur per game.
 - **Banked-Score Risk Aversion (The Big Reversal):** Unlike 1-die Pig (where holding threshold depends mostly on the score *difference*), in Two-Dice Pig **your optimal hold threshold drops steeply as your own banked score rises** — from **`21`** at `(0, 0)` down to **`15`** at `(40, 0)`, **`12`** at `(60, 0)`, and **`7`** at `(80, 0)`! Every extra roll when sitting on `70+` banked points risks a `1/36` wipeout back to `0`.
-- **Tabletop Adjustment:** Fixed `Hold at 23` (`H1`) loses `2.532 pp` vs. Optimal (`3.325 pp` exploitability); `H2` (`Hold at 19 + round((opp − my) / 10)`, race at `72`) cuts loss to **`0.872 pp`** (`1.219 pp` exploitability). To play even closer to optimal mentally, subtract ~`1` point from your hold threshold for every `10` banked points you have (unless your opponent is at `70+`, where you must still sprint to win).
+- **Tabletop Adjustment:** Fixed `Hold at 23` (`H1`) loses `2.532 pp` vs. Optimal (`3.325 pp` exploitability); `H2` (`Hold at 20 + round((opp − my) / 9)`, race at `73`) cuts loss to **`0.839 pp`** (`1.163 pp` exploitability). To play even closer to optimal mentally, subtract ~`1` point from your hold threshold for every `10` banked points you have (unless your opponent is at `70+`, where you must still sprint to win).
 
 ---
 

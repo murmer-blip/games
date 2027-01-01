@@ -253,16 +253,18 @@ pub fn distill_human_strategies(
             .unwrap_or(Tier1Rule { hold_at: 20 })
     });
 
-    // 2. Optimize Tier 2 (parallel coarse grid + coordinate polish).
-    let base_lo = (best_h1.hold_at as i32 - 5).max(8);
-    let base_hi = (best_h1.hold_at as i32 + 5).min(rules.target as i32 / 2);
-    let race_lo = (rules.target as i32 * 65 / 100).max(5) as u16;
-    let race_hi = (rules.target as i32 * 82 / 100).min(rules.target as i32 - 1) as u16;
+    // 2. Optimize Tier 2 (parallel coarse grid + fine polish + exploitability tie-breaking).
+    // The endgame sprint distance in Pig is ~29 points below target regardless of target score,
+    // so anchor `race_lo..=race_hi` around `target - 29` rather than a fixed percentage of target.
+    let base_lo = (best_h1.hold_at as i32 - 6).max(6);
+    let base_hi = (best_h1.hold_at as i32 + 5).min(rules.target as i32);
+    let race_lo = rules.target.saturating_sub(38);
+    let race_hi = rules.target.saturating_sub(15).min(rules.target - 1);
 
     let mut t2_cands = Vec::new();
-    for base in (base_lo..=base_hi).step_by(2) {
+    for base in base_lo..=base_hi {
         for pace_div in [4, 6, 8, 10, 12] {
-            for race_at in (race_lo..=race_hi).step_by(3) {
+            for race_at in (race_lo..=race_hi).step_by(2) {
                 t2_cands.push(Tier2PaceRaceRule {
                     base,
                     pace_div,
@@ -270,6 +272,13 @@ pub fn distill_human_strategies(
                 });
             }
         }
+    }
+    if rules.target <= 30 {
+        t2_cands.push(Tier2PaceRaceRule {
+            base: rules.target as i32,
+            pace_div: 8,
+            race_at: 0,
+        });
     }
     let (mut best_h2, mut best_h2_win) = pool.install(|| {
         t2_cands
@@ -289,10 +298,11 @@ pub fn distill_human_strategies(
             ))
     });
 
-    // Fine parallel neighborhood polish around best_h2.
+    // Fine parallel neighborhood polish around best_h2, breaking near-ties (<= 1e-6) by lower
+    // exact exploitability.
     let mut t2_polish = Vec::new();
     for db in -2..=2 {
-        let base = (best_h2.base + db).clamp(6, rules.target as i32 / 2);
+        let base = (best_h2.base + db).clamp(6, rules.target as i32);
         for pace_div in [
             (best_h2.pace_div - 1).max(3),
             best_h2.pace_div,
@@ -300,7 +310,7 @@ pub fn distill_human_strategies(
         ] {
             for dr in -2i32..=2 {
                 let race_at =
-                    (best_h2.race_at as i32 + dr).clamp(1, (rules.target - 1) as i32) as u16;
+                    (best_h2.race_at as i32 + dr).clamp(0, (rules.target - 1) as i32) as u16;
                 t2_polish.push(Tier2PaceRaceRule {
                     base,
                     pace_div,
@@ -309,18 +319,46 @@ pub fn distill_human_strategies(
             }
         }
     }
-    if let Some((cand, w)) = pool.install(|| {
+    let scored_polish: Vec<(Tier2PaceRaceRule, f64)> = pool.install(|| {
         t2_polish
             .into_par_iter()
             .map(|cand| {
                 let w = evaluate_policy_vs_optimal_fast(rules, &cand, optimal, eval_tol);
                 (cand, w)
             })
-            .reduce_with(|a, b| if b.1 > a.1 { b } else { a })
-    }) {
-        if w > best_h2_win {
-            best_h2 = cand;
-            best_h2_win = w;
+            .collect()
+    });
+    if let Some(&(_, max_w)) = scored_polish
+        .iter()
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+    {
+        if max_w >= best_h2_win - 1e-6 {
+            let mut near_best: Vec<(Tier2PaceRaceRule, f64)> = scored_polish
+                .into_iter()
+                .filter(|&(_, w)| w >= max_w - 1e-6)
+                .collect();
+            near_best.sort_by(|a, b| b.1.total_cmp(&a.1));
+            near_best.truncate(6);
+            if let Some((cand, w, _)) = pool.install(|| {
+                near_best
+                    .into_par_iter()
+                    .map(|(cand, w)| {
+                        let expl = compute_exact_best_response(rules, &cand, 1e-8).exploitability;
+                        (cand, w, expl)
+                    })
+                    .reduce_with(|a, b| {
+                        if (b.1 - a.1).abs() <= 1e-6 {
+                            if b.2 < a.2 { b } else { a }
+                        } else if b.1 > a.1 {
+                            b
+                        } else {
+                            a
+                        }
+                    })
+            }) {
+                best_h2 = cand;
+                best_h2_win = w;
+            }
         }
     }
     let _ = best_h2_win;
@@ -525,6 +563,48 @@ mod tests {
             h2.loss_vs_opt < 0.005,
             "H2 loss vs opt too high: {}",
             h2.loss_vs_opt
+        );
+    }
+
+    #[test]
+    fn small_target_h2_beats_h1_at_50_and_is_exact_at_25() {
+        let r50 = PigRules::one_die(50);
+        let sol50 = solve_optimal(r50, 1e-12);
+        let dist50 = distill_human_strategies(r50, &sol50, 2);
+        let h1_50 = dist50
+            .reports
+            .iter()
+            .find(|r| r.name == "H1_OptimalFixed")
+            .unwrap();
+        let h2_50 = dist50
+            .reports
+            .iter()
+            .find(|r| r.name == "H2_PaceRace")
+            .unwrap();
+        assert!(
+            h2_50.loss_vs_opt < h1_50.loss_vs_opt,
+            "T=50 H2 ({:.4}) should beat H1 ({:.4})",
+            h2_50.loss_vs_opt,
+            h1_50.loss_vs_opt
+        );
+        assert!(
+            h2_50.loss_vs_opt < 0.002,
+            "T=50 H2 loss too high: {:.4}",
+            h2_50.loss_vs_opt
+        );
+
+        let r25 = PigRules::one_die(25);
+        let sol25 = solve_optimal(r25, 1e-12);
+        let dist25 = distill_human_strategies(r25, &sol25, 2);
+        let h2_25 = dist25
+            .reports
+            .iter()
+            .find(|r| r.name == "H2_PaceRace")
+            .unwrap();
+        assert!(
+            h2_25.loss_vs_opt.abs() < 1e-10,
+            "T=25 H2 should be exact RollToWin, got loss {}",
+            h2_25.loss_vs_opt
         );
     }
 }

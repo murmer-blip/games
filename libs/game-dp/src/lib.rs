@@ -195,8 +195,14 @@ pub fn solve_linear_system(mut a: Vec<Vec<f64>>, mut b: Vec<f64>) -> Result<Vec<
                 continue;
             }
             a[row][col] = 0.0;
-            for k in (col + 1)..n {
-                a[row][k] -= factor * a[col][k];
+            let (top, bottom) = a.split_at_mut(row);
+            let pivot_row_vals = &top[col];
+            let cur_row_vals = &mut bottom[0];
+            for (cur, &piv) in cur_row_vals[(col + 1)..n]
+                .iter_mut()
+                .zip(&pivot_row_vals[(col + 1)..n])
+            {
+                *cur -= factor * piv;
             }
             b[row] -= factor * b[col];
         }

@@ -36,6 +36,10 @@ struct ChunkAccum {
     total_snake_eyes: u64,
 }
 
+/// Fixed chunk count for Monte Carlo and paired CRN runs so RNG stream partitioning
+/// and parallel reductions are 100% deterministic regardless of `--threads`.
+const MC_CHUNKS: u64 = 64;
+
 /// Runs `games_per_seat` games with `policy_a` as P0 and `games_per_seat` games with
 /// `policy_a` as P1 (total `2 * games_per_seat` games), parallelized on a capped Rayon pool.
 pub fn simulate_head_to_head<PA: PigPolicy + ?Sized, PB: PigPolicy + ?Sized>(
@@ -48,7 +52,7 @@ pub fn simulate_head_to_head<PA: PigPolicy + ?Sized, PB: PigPolicy + ?Sized>(
 ) -> SimulationReport {
     let workers = clamp_solver_threads(threads);
     let pool = build_capped_pool(workers).expect("build capped pool");
-    let num_chunks = (workers * 4).max(1) as u64;
+    let num_chunks = MC_CHUNKS.min(games_per_seat.max(1));
     let base = games_per_seat / num_chunks;
     let rem = games_per_seat % num_chunks;
 
@@ -136,7 +140,7 @@ pub fn compare_policies_crn<
 ) -> PairedCrnSummary {
     let workers = clamp_solver_threads(threads);
     let pool = build_capped_pool(workers).expect("build capped pool");
-    let num_chunks = (workers * 4).max(1) as u64;
+    let num_chunks = MC_CHUNKS.min(paired_matches.max(1));
     let base = paired_matches / num_chunks;
     let rem = paired_matches % num_chunks;
 
@@ -261,5 +265,20 @@ mod tests {
             "MC avg {} vs 0.5",
             sim.a_avg_win_rate
         );
+    }
+
+    #[test]
+    fn mc_and_crn_are_thread_count_invariant() {
+        let rules = PigRules::one_die(30);
+        let h20 = HoldAtPolicy::new(20);
+        let h15 = HoldAtPolicy::new(15);
+
+        let sp1 = simulate_head_to_head(rules, &h20, &h15, 2_000, 1, 777);
+        let sp4 = simulate_head_to_head(rules, &h20, &h15, 2_000, 4, 777);
+        assert_eq!(sp1, sp4);
+
+        let crn1 = compare_policies_crn(rules, &h20, &h15, &h20, 1_000, 1, 888);
+        let crn4 = compare_policies_crn(rules, &h20, &h15, &h20, 1_000, 4, 888);
+        assert_eq!(crn1, crn4);
     }
 }

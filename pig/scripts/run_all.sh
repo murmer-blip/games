@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+cd "$(dirname "$0")/.."
 
 # End-to-end Pig exact solve, verification, Monte Carlo CRN eval, human distillation, and variants pipeline.
 THREADS="${THREADS:-4}"
