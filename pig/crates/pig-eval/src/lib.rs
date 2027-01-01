@@ -3,8 +3,9 @@
 
 #![forbid(unsafe_code)]
 
-use game_cfr::{build_capped_pool, clamp_solver_threads};
-use game_eval::{OnlineStats, PairedCrnSummary, WinRateSummary};
+use game_eval::{
+    build_capped_pool, clamp_solver_threads, OnlineStats, PairedCrnSummary, WinRateSummary,
+};
 use game_rng::{derive_seed, Xoshiro256PlusPlus};
 use pig_core::{simulate_game, HoldAtPolicy, PigPolicy, PigRules};
 use pig_solver::{compute_exact_best_response, evaluate_policy_pair, OptimalSolution};

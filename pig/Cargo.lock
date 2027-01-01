@@ -136,15 +136,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 
 [[package]]
-name = "game-cfr"
-version = "0.1.0"
-dependencies = [
- "game-rng",
- "game-store",
- "rayon",
-]
-
-[[package]]
 name = "game-dp"
 version = "0.1.0"
 dependencies = [
@@ -157,6 +148,7 @@ name = "game-eval"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "rayon",
  "serde",
  "serde_json",
 ]
@@ -164,13 +156,6 @@ dependencies = [
 [[package]]
 name = "game-rng"
 version = "0.1.0"
-
-[[package]]
-name = "game-store"
-version = "0.1.0"
-dependencies = [
- "anyhow",
-]
 
 [[package]]
 name = "heck"
@@ -208,7 +193,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
- "game-cfr",
  "game-eval",
  "pig-core",
  "pig-eval",
@@ -231,7 +215,6 @@ dependencies = [
 name = "pig-eval"
 version = "0.1.0"
 dependencies = [
- "game-cfr",
  "game-eval",
  "game-rng",
  "pig-core",
@@ -244,7 +227,7 @@ dependencies = [
 name = "pig-human"
 version = "0.1.0"
 dependencies = [
- "game-cfr",
+ "game-eval",
  "pig-core",
  "pig-solver",
  "rayon",

@@ -163,8 +163,7 @@ This directory contains a 5-crate Rust workspace (`crates/`), reusing shared lib
 
 - `../libs/game-dp` — Generic Value Iteration (Gauss-Seidel / Jacobi), independent `L∞` Bellman residual verification, and dense Gaussian elimination linear-system oracle.
 - `../libs/game-rng` — Deterministic `SplitMix64` / `Xoshiro256PlusPlus` PRNG & worker seed derivation.
-- `../libs/game-eval` — Online/paired CRN statistics, `WinRateSummary` (binomial + Wilson 95% CI), atomic JSON I/O, and Linux RSS reporting.
-- `../libs/game-cfr` — Strictly capped Rayon thread-pool builder (`build_capped_pool`).
+- `../libs/game-eval` — Online/paired CRN statistics, `WinRateSummary` (binomial + Wilson 95% CI), strictly capped Rayon thread-pool builder (`build_capped_pool`), atomic JSON I/O, and Linux RSS reporting.
 - `crates/pig-core` — `PigRules` (`OneDie`, `TwoDice`, configurable `target`), bijective `StateIndexer`, `PigPolicy` trait, and fast game simulator.
 - `crates/pig-solver` — Exact layered 1-die & global 2-dice Markov-game solver, exact policy-pair evaluator, exact Best-Response exploitability solver, linear-system oracle verifier, and threshold-surface telemetry.
 - `crates/pig-eval` — Parallel Monte Carlo self-play, paired CRN head-to-head verifier, and classic baseline cross-play.

@@ -6,7 +6,6 @@ version.workspace = true
 [dependencies]
 anyhow.workspace = true
 clap.workspace = true
-game-cfr.workspace = true
 game-eval.workspace = true
 pig-core = { path = "../pig-core" }
 pig-eval = { path = "../pig-eval" }

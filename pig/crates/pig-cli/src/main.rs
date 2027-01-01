@@ -7,7 +7,10 @@ use std::path::PathBuf;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand, ValueEnum};
-use game_eval::{read_process_rss_mb, write_json_atomic, PairedCrnSummary};
+use game_eval::{
+    build_capped_pool, clamp_solver_threads, read_process_rss_mb, write_json_atomic,
+    PairedCrnSummary,
+};
 use pig_core::{HoldAtPolicy, PigRules, PigVariant};
 use pig_eval::{
     compare_policies_crn, run_classic_baselines, simulate_head_to_head, BaselineBenchmark,
@@ -474,7 +477,7 @@ fn run_variants(mc_games_per_seat: u64, threads: usize, out: Option<PathBuf>) ->
             )
         } else {
             // For large targets (150, 200), run a parallel H1 scan (20..=28) and scaled H2 directly.
-            let pool = game_cfr::build_capped_pool(game_cfr::clamp_solver_threads(threads))
+            let pool = build_capped_pool(clamp_solver_threads(threads))
                 .expect("build capped pool");
             let (best_h, best_w) = pool.install(|| {
                 use rayon::prelude::*;
@@ -542,7 +545,7 @@ fn run_variants(mc_games_per_seat: u64, threads: usize, out: Option<PathBuf>) ->
     let td_sp = simulate_head_to_head(td_rules, &td_sol, &td_sol, mc_games_per_seat, threads, 999);
     // Focused parallel evaluation of fixed-hold H1 (12..=30) and widened Two-Dice pace-race H2
     // with neighborhood polish so the optimum is strictly interior.
-    let td_pool = game_cfr::build_capped_pool(game_cfr::clamp_solver_threads(threads))
+    let td_pool = build_capped_pool(clamp_solver_threads(threads))
         .expect("build capped pool");
     let td_best_h1 = td_pool.install(|| {
         use rayon::prelude::*;

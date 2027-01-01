@@ -3,7 +3,7 @@
 
 #![forbid(unsafe_code)]
 
-use game_cfr::{build_capped_pool, clamp_solver_threads};
+use game_eval::{build_capped_pool, clamp_solver_threads};
 use pig_core::{HoldAtPolicy, PigPolicy, PigRules, PigState};
 use pig_solver::{
     compute_exact_best_response, evaluate_policy_pair, evaluate_policy_vs_optimal_fast,
