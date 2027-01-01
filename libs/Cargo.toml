@@ -5,6 +5,7 @@ members = [
     "game-cards",
     "game-store",
     "game-cfr",
+    "game-dp",
     "game-eval",
 ]
 

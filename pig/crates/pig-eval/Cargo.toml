@@ -1,0 +1,12 @@
+[package]
+name = "pig-eval"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+game-eval.workspace = true
+game-rng.workspace = true
+pig-core = { path = "../pig-core" }
+pig-solver = { path = "../pig-solver" }
+rayon.workspace = true
+serde.workspace = true

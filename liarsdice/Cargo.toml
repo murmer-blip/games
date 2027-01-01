@@ -23,6 +23,7 @@ anyhow = "1.0"
 game-rng = { path = "../libs/game-rng" }
 game-store = { path = "../libs/game-store" }
 game-cfr = { path = "../libs/game-cfr" }
+game-dp = { path = "../libs/game-dp" }
 game-eval = { path = "../libs/game-eval" }
 
 [profile.release]

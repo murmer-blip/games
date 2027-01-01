@@ -146,6 +146,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "game-dp"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "serde",
+]
+
+[[package]]
 name = "game-eval"
 version = "0.1.0"
 dependencies = [
@@ -199,6 +207,7 @@ dependencies = [
  "anyhow",
  "clap",
  "game-cfr",
+ "game-dp",
  "game-eval",
  "game-store",
  "ld-abs",

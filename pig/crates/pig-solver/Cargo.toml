@@ -1,0 +1,10 @@
+[package]
+name = "pig-solver"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+game-dp.workspace = true
+pig-core = { path = "../pig-core" }
+serde.workspace = true

@@ -162,58 +162,18 @@ pub fn solve_continuation_values(seat_losses: &[f64], discount: f64) -> Result<V
         *e -= eps_mean;
     }
 
-    // Build augmented matrix [I - delta * C | eps], with C[s][r] = L[(s + P - r) % P].
-    let mut aug = vec![vec![0.0f64; p + 1]; p];
-    for (s, row) in aug.iter_mut().enumerate() {
-        for (r, cell) in row.iter_mut().enumerate().take(p) {
+    // Build linear system (I - delta * C) v = eps, with C[s][r] = L[(s + P - r) % P].
+    let mut a = vec![vec![0.0f64; p]; p];
+    for (s, row) in a.iter_mut().enumerate() {
+        for (r, cell) in row.iter_mut().enumerate() {
             let idx = (s + p - r) % p;
             let eye = if s == r { 1.0 } else { 0.0 };
             *cell = eye - discount * l_norm[idx];
         }
-        row[p] = eps[s];
     }
 
-    // Gaussian elimination with partial pivoting.
-    for col in 0..p {
-        let mut piv_row = col;
-        let mut piv_abs = aug[col][col].abs();
-        for (r, row) in aug.iter().enumerate().skip(col + 1) {
-            let cand = row[col].abs();
-            if cand > piv_abs {
-                piv_abs = cand;
-                piv_row = r;
-            }
-        }
-        if piv_abs < 1e-15 {
-            bail!(
-                "singular circulant continuation system at column {col} (pivot={piv_abs:.3e}, discount={discount})"
-            );
-        }
-        if piv_row != col {
-            aug.swap(col, piv_row);
-        }
-
-        let piv = aug[col][col];
-        let (head, tail) = aug.split_at_mut(col + 1);
-        let pivot_row = &head[col];
-        for row in tail.iter_mut() {
-            let factor = row[col] / piv;
-            row[col] = 0.0;
-            for (dst, &above) in row[(col + 1)..=p].iter_mut().zip(&pivot_row[(col + 1)..=p]) {
-                *dst -= factor * above;
-            }
-        }
-    }
-
-    // Back-substitution.
-    let mut v = vec![0.0f64; p];
-    for r in (0..p).rev() {
-        let mut rhs = aug[r][p];
-        for c in (r + 1)..p {
-            rhs -= aug[r][c] * v[c];
-        }
-        v[r] = rhs / aug[r][r];
-    }
+    let v = game_dp::solve_linear_system(a, eps)
+        .with_context(|| format!("singular circulant continuation system (discount={discount})"))?;
 
     let v_sum: f64 = v.iter().sum();
     if v_sum.abs() >= 1e-10 {

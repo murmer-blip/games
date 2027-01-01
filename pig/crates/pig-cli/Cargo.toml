@@ -1,0 +1,16 @@
+[package]
+name = "pig-cli"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+game-eval.workspace = true
+pig-core = { path = "../pig-core" }
+pig-eval = { path = "../pig-eval" }
+pig-human = { path = "../pig-human" }
+pig-solver = { path = "../pig-solver" }
+rayon.workspace = true
+serde.workspace = true
+serde_json.workspace = true
